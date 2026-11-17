@@ -1,0 +1,19 @@
+{
+  "/_global-error/page": "app/_global-error/page.js",
+  "/_not-found/page": "app/_not-found/page.js",
+  "/api/plans/route": "app/api/plans/route.js",
+  "/api/route": "app/api/route.js",
+  "/api/saas-admin/plans/route": "app/api/saas-admin/plans/route.js",
+  "/api/saas-admin/plans/update/route": "app/api/saas-admin/plans/update/route.js",
+  "/api/saas-admin/schools/[id]/change-plan/route": "app/api/saas-admin/schools/[id]/change-plan/route.js",
+  "/api/saas-admin/schools/[id]/extend-trial/route": "app/api/saas-admin/schools/[id]/extend-trial/route.js",
+  "/api/saas-admin/schools/[id]/reactivate/route": "app/api/saas-admin/schools/[id]/reactivate/route.js",
+  "/api/saas-admin/schools/[id]/suspend/route": "app/api/saas-admin/schools/[id]/suspend/route.js",
+  "/api/state/health/route": "app/api/state/health/route.js",
+  "/api/state/route": "app/api/state/route.js",
+  "/page": "app/page.js",
+  "/saas-admin/page": "app/saas-admin/page.js",
+  "/saas-admin/plans/page": "app/saas-admin/plans/page.js",
+  "/saas-admin/schools/[id]/page": "app/saas-admin/schools/[id]/page.js",
+  "/saas-admin/schools/page": "app/saas-admin/schools/page.js"
+}

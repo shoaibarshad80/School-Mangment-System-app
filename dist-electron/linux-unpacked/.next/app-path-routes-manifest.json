@@ -1,0 +1,19 @@
+{
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/api/plans/route": "/api/plans",
+  "/api/route": "/api",
+  "/api/saas-admin/plans/route": "/api/saas-admin/plans",
+  "/api/saas-admin/plans/update/route": "/api/saas-admin/plans/update",
+  "/api/saas-admin/schools/[id]/change-plan/route": "/api/saas-admin/schools/[id]/change-plan",
+  "/api/saas-admin/schools/[id]/extend-trial/route": "/api/saas-admin/schools/[id]/extend-trial",
+  "/api/saas-admin/schools/[id]/reactivate/route": "/api/saas-admin/schools/[id]/reactivate",
+  "/api/saas-admin/schools/[id]/suspend/route": "/api/saas-admin/schools/[id]/suspend",
+  "/api/state/health/route": "/api/state/health",
+  "/api/state/route": "/api/state",
+  "/page": "/",
+  "/saas-admin/page": "/saas-admin",
+  "/saas-admin/plans/page": "/saas-admin/plans",
+  "/saas-admin/schools/[id]/page": "/saas-admin/schools/[id]",
+  "/saas-admin/schools/page": "/saas-admin/schools"
+}

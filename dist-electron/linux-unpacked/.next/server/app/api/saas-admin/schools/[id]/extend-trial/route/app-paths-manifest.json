@@ -1,0 +1,3 @@
+{
+  "/api/saas-admin/schools/[id]/extend-trial/route": "app/api/saas-admin/schools/[id]/extend-trial/route.js"
+}

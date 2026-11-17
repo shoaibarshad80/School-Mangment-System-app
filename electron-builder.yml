@@ -1,0 +1,66 @@
+# ═══════════════════════════════════════════════════════════════
+# Electron Builder Configuration
+# Builds installers for Windows, macOS, and Linux
+# ═══════════════════════════════════════════════════════════════
+
+appId: com.edudesk.schoolmanagement
+productName: EduDesk SMS
+copyright: Copyright © 2026
+
+directories:
+  output: dist-electron
+  buildResources: electron
+
+# Files to include in the app
+files:
+  - electron/main.js
+  - electron/preload.js
+
+# Extra resources — the Next.js standalone build
+# (bundled alongside the Electron app)
+extraResources:
+  - from: .next/standalone/
+    to: ../
+    filter:
+      - "**/*"
+  - from: .next/standalone/.next
+    to: ../.next
+    filter:
+      - "**/*"
+  - from: public
+    to: ../public
+    filter:
+      - "**/*"
+
+# Platform-specific builds
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: electron/icon.png
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  icon: electron/icon.png
+  category: public.app-category.education
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  icon: electron/icon.png
+  category: Education
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: EduDesk SMS

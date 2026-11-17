@@ -1,0 +1,157 @@
+{
+  "version": 3,
+  "pages404": true,
+  "appType": "app",
+  "caseSensitive": false,
+  "basePath": "",
+  "redirects": [
+    {
+      "source": "/:path+/",
+      "destination": "/:path+",
+      "internal": true,
+      "priority": true,
+      "statusCode": 308,
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))/$"
+    }
+  ],
+  "headers": [],
+  "rewrites": {
+    "beforeFiles": [],
+    "afterFiles": [],
+    "fallback": []
+  },
+  "dynamicRoutes": [
+    {
+      "page": "/api/saas-admin/schools/[id]/change-plan",
+      "regex": "^/api/saas\\-admin/schools/([^/]+?)/change\\-plan(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/saas\\-admin/schools/(?<nxtPid>[^/]+?)/change\\-plan(?:/)?$"
+    },
+    {
+      "page": "/api/saas-admin/schools/[id]/extend-trial",
+      "regex": "^/api/saas\\-admin/schools/([^/]+?)/extend\\-trial(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/saas\\-admin/schools/(?<nxtPid>[^/]+?)/extend\\-trial(?:/)?$"
+    },
+    {
+      "page": "/api/saas-admin/schools/[id]/reactivate",
+      "regex": "^/api/saas\\-admin/schools/([^/]+?)/reactivate(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/saas\\-admin/schools/(?<nxtPid>[^/]+?)/reactivate(?:/)?$"
+    },
+    {
+      "page": "/api/saas-admin/schools/[id]/suspend",
+      "regex": "^/api/saas\\-admin/schools/([^/]+?)/suspend(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/api/saas\\-admin/schools/(?<nxtPid>[^/]+?)/suspend(?:/)?$"
+    },
+    {
+      "page": "/saas-admin/schools/[id]",
+      "regex": "^/saas\\-admin/schools/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/saas\\-admin/schools/(?<nxtPid>[^/]+?)(?:/)?$"
+    }
+  ],
+  "staticRoutes": [
+    {
+      "page": "/",
+      "regex": "^/(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/(?:/)?$"
+    },
+    {
+      "page": "/_global-error",
+      "regex": "^/_global\\-error(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_global\\-error(?:/)?$"
+    },
+    {
+      "page": "/_not-found",
+      "regex": "^/_not\\-found(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_not\\-found(?:/)?$"
+    },
+    {
+      "page": "/api",
+      "regex": "^/api(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api(?:/)?$"
+    },
+    {
+      "page": "/api/plans",
+      "regex": "^/api/plans(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/plans(?:/)?$"
+    },
+    {
+      "page": "/api/saas-admin/plans",
+      "regex": "^/api/saas\\-admin/plans(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/saas\\-admin/plans(?:/)?$"
+    },
+    {
+      "page": "/api/saas-admin/plans/update",
+      "regex": "^/api/saas\\-admin/plans/update(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/saas\\-admin/plans/update(?:/)?$"
+    },
+    {
+      "page": "/api/state",
+      "regex": "^/api/state(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/state(?:/)?$"
+    },
+    {
+      "page": "/api/state/health",
+      "regex": "^/api/state/health(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/api/state/health(?:/)?$"
+    },
+    {
+      "page": "/saas-admin",
+      "regex": "^/saas\\-admin(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/saas\\-admin(?:/)?$"
+    },
+    {
+      "page": "/saas-admin/plans",
+      "regex": "^/saas\\-admin/plans(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/saas\\-admin/plans(?:/)?$"
+    },
+    {
+      "page": "/saas-admin/schools",
+      "regex": "^/saas\\-admin/schools(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/saas\\-admin/schools(?:/)?$"
+    }
+  ],
+  "dataRoutes": [],
+  "rsc": {
+    "header": "rsc",
+    "varyHeader": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "prefetchHeader": "next-router-prefetch",
+    "didPostponeHeader": "x-nextjs-postponed",
+    "contentTypeHeader": "text/x-component",
+    "suffix": ".rsc",
+    "prefetchSegmentHeader": "next-router-segment-prefetch",
+    "prefetchSegmentSuffix": ".segment.rsc",
+    "prefetchSegmentDirSuffix": ".segments",
+    "clientParamParsing": false,
+    "dynamicRSCPrerender": false
+  },
+  "rewriteHeaders": {
+    "pathHeader": "x-nextjs-rewritten-path",
+    "queryHeader": "x-nextjs-rewritten-query"
+  }
+}

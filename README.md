@@ -63,6 +63,7 @@ A comprehensive, offline-first school/college management desktop application bui
 ### Prerequisites
 - Node.js 18+ or Bun
 - npm or bun
+- For desktop builds: Electron (auto-installed via npm)
 
 ### Installation
 ```bash
@@ -70,6 +71,41 @@ npm install
 # or
 bun install
 ```
+
+### Run as Desktop App (Electron)
+
+The app can run as a **native desktop application** (no browser needed):
+
+```bash
+# Development — starts Next.js dev server + opens Electron window
+npm run desktop:dev
+
+# Production — launches Electron pointing at the built standalone server
+npm run desktop
+
+# Build installers for distribution (.exe / .dmg / .AppImage)
+npm run desktop:build          # all platforms
+npm run desktop:build:win      # Windows (.exe installer)
+npm run desktop:build:mac       # macOS (.dmg)
+npm run desktop:build:linux     # Linux (.AppImage)
+```
+
+**How it works:**
+1. `npm run build` creates the Next.js standalone server in `.next/standalone/`
+2. Electron's main process (`electron/main.js`) spawns the standalone server
+3. Electron opens a native window pointing at `http://localhost:3000`
+4. The user sees a desktop app — no browser, no URL bar
+5. SQLite database file is stored locally alongside the app
+6. Closing the window kills the server cleanly
+
+**Desktop app features:**
+- Native window with custom title bar
+- 1440×900 default size, 1024×700 minimum
+- Desktop shortcut + Start Menu entry (Windows)
+- DMG installer with drag-to-Applications (macOS)
+- AppImage portable executable (Linux)
+- Opens external links in the user's default browser
+- No browser chrome / URL bar — feels like a native app
 
 ### Development
 ```bash

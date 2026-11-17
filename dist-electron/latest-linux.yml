@@ -1,0 +1,9 @@
+version: 0.2.0
+files:
+  - url: EduDesk-SMS-0.2.0.AppImage
+    sha512: z0nStlvlVNmA7xEaAkGter6gaeQ6MxIA1wMU6YTrgYppkdVtv2EU0rv5Xr5zMvze0tSe6qJh986tQNuHq370pQ==
+    size: 373315458
+    blockMapSize: 391062
+path: EduDesk-SMS-0.2.0.AppImage
+sha512: z0nStlvlVNmA7xEaAkGter6gaeQ6MxIA1wMU6YTrgYppkdVtv2EU0rv5Xr5zMvze0tSe6qJh986tQNuHq370pQ==
+releaseDate: '2026-11-18T20:02:37.227Z'

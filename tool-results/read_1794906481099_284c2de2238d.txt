@@ -1,0 +1,854 @@
+     1→// Global app store using Zustand
+     2→import { create } from "zustand";
+     3→import {
+     4→  STUDENTS, TEACHERS, STAFF, FEE_COLLECTIONS, ACTIVITIES,
+     5→  type Student, type Teacher, type Staff, type FeeCollection, type Activity, type Role,
+     6→} from "./sms-data";
+     7→
+     8→// Re-export types so consumers can import them from sms-store if desired
+     9→export type {
+    10→  Role, Student, Teacher, Staff, FeeCollection, Activity,
+    11→  TimetableSlot, Book, BookIssue, BusRoute, HostelRoom,
+    12→  InventoryItem, SchoolEvent, Incident, Alumnus,
+    13→  LeaveRequest, LeaveBalance, Concession, AcademicSession, Exam,
+    14→} from "./sms-data";
+    15→
+    16→// ─── Local date helper ───
+    17→// Returns YYYY-MM-DD in LOCAL time (not UTC).
+    18→// Using toISOString().split("T")[0] returns UTC date which can be off by 1 day
+    19→// in timezones east of GMT (e.g., Pakistan UTC+5 at 4am → previous day in UTC).
+    20→export function localDateStr(): string {
+    21→  const d = new Date();
+    22→  const y = d.getFullYear();
+    23→  const m = String(d.getMonth() + 1).padStart(2, "0");
+    24→  const day = String(d.getDate()).padStart(2, "0");
+    25→  return `${y}-${m}-${day}`;
+    26→}
+    27→
+    28→// Returns YYYY-MM (current local month)
+    29→export function localMonthStr(): string {
+    30→  return localDateStr().slice(0, 7);
+    31→}
+    32→
+    33→// Auto-sync guard — prevents overwriting seeded data before loadFromDatabase() runs
+    34→let isInitialLoadComplete = false;
+    35→
+    36→export type ModuleKey =
+    37→  | "dashboard" | "students" | "teachers" | "staff" | "classes" | "timetable"
+    38→  | "attendance" | "salary" | "fees" | "defaulters" | "results" | "certificates"
+    39→  | "reports" | "analytics" | "users" | "settings" | "ledger"
+    40→  | "exam" | "library" | "transport" | "hostel" | "inventory" | "events"
+    41→  | "discipline" | "alumni" | "parent" | "sms" | "leave" | "concession" | "ai";
+    42→
+    43→export interface SchoolInfo {
+    44→  name: string;
+    45→  tagline: string;
+    46→  address: string;
+    47→  phone: string;
+    48→  email: string;
+    49→  logo: string | null; // base64 data URL
+    50→  session: string;
+    51→}
+    52→
+    53→export type FeeType = "one-time" | "annual" | "monthly";
+    54→
+    55→export interface FeeItem {
+    56→  name: string;
+    57→  amount: number;
+    58→  type: FeeType;        // one-time = charged once at admission; annual = once per year; monthly = every month
+    59→  enabled: boolean;
+    60→  description?: string;
+    61→}
+    62→
+    63→export interface FeeStructureConfig {
+    64→  // Per-class tuition fees (class name → monthly tuition)
+    65→  classFees: Record<string, number>;
+    66→  // Global hostel fee (applied to all hostellers, monthly)
+    67→  hostelFee: number;
+    68→  // Late payment fine (flat, after due date)
+    69→  lateFee: number;
+    70→  // Fee due date (day of month, 1-28)
+    71→  dueDate: number;
+    72→  // Dynamic fee items — admin controls these
+    73→  feeItems: FeeItem[];
+    74→}
+    75→
+    76→export interface StudentDocument {
+    77→  id: string;
+    78→  studentId: string;
+    79→  name: string;
+    80→  type: "Birth Certificate" | "Photo" | "Transfer Certificate" | "Report Card" | "Medical Record" | "Other";
+    81→  uploadDate: string;
+    82→  dataUrl: string; // base64
+    83→  size: number; // bytes
+    84→}
+    85→
+    86→export interface CommunicationLog {
+    87→  id: string;
+    88→  studentId: string;
+    89→  type: "Phone Call" | "Meeting" | "SMS" | "Email" | "Note";
+    90→  date: string;
+    91→  direction: "Incoming" | "Outgoing";
+    92→  subject: string;
+    93→  notes: string;
+    94→  user: string;
+    95→}
+    96→
+    97→export interface Transaction {
+    98→  id: string;
+    99→  date: string;
+   100→  type: "Income" | "Expense";
+   101→  category: string;
+   102→  description: string;
+   103→  amount: number;
+   104→  mode: "Cash" | "Bank" | "Cheque";
+   105→}
+   106→
+   107→export interface Notification {
+   108→  id: string;
+   109→  title: string;
+   110→  description: string;
+   111→  time: string;
+   112→  type: "fee" | "attendance" | "admission" | "salary" | "system" | "birthday";
+   113→  read: boolean;
+   114→  action?: { module: ModuleKey; label: string };
+   115→}
+   116→
+   117→interface AppState {
+   118→  // Auth
+   119→  role: Role;
+   120→  setRole: (role: Role) => void;
+   121→  userName: string;
+   122→
+   123→  // Navigation
+   124→  activeModule: ModuleKey;
+   125→  setActiveModule: (m: ModuleKey) => void;
+   126→
+   127→  // Module visibility (on/off)
+   128→  enabledModules: Record<ModuleKey, boolean>;
+   129→  toggleModule: (m: ModuleKey) => void;
+   130→  setModuleEnabled: (m: ModuleKey, enabled: boolean) => void;
+   131→  setAllModulesEnabled: (enabled: boolean) => void;
+   132→
+   133→  // School branding
+   134→  school: SchoolInfo;
+   135→  updateSchool: (patch: Partial<SchoolInfo>) => void;
+   136→  setLogo: (logo: string | null) => void;
+   137→
+   138→  // Fee structure config
+   139→  feeStructure: FeeStructureConfig;
+   140→  updateFeeStructure: (patch: Partial<FeeStructureConfig>) => void;
+   141→  setClassFee: (className: string, amount: number) => void;
+   142→
+   143→  // Managed collections (CRUD via store so they persist)
+   144→  classes: { name: string; sections: string[]; monthlyFee: number; classTeacher?: string }[];
+   145→  subjects: string[];
+   146→  addClass: (cls: { name: string; sections: string[]; monthlyFee: number }) => void;
+   147→  updateClass: (name: string, patch: Partial<{ sections: string[]; monthlyFee: number; classTeacher: string }>) => void;
+   148→  deleteClass: (name: string) => void;
+   149→  addSubject: (subject: string) => void;
+   150→  deleteSubject: (subject: string) => void;
+   151→
+   152→  // Data
+   153→  students: Student[];
+   154→  teachers: Teacher[];
+   155→  staff: Staff[];
+   156→  feeCollections: FeeCollection[];
+   157→  activities: Activity[];
+   158→  documents: StudentDocument[];
+   159→  commLogs: CommunicationLog[];
+   160→  transactions: Transaction[];
+   161→
+   162→  // Theme
+   163→  isDark: boolean;
+   164→  toggleTheme: () => void;
+   165→
+   166→  // ─── Database sync state ───
+   167→  syncStatus: "idle" | "syncing" | "online" | "offline" | "error";
+   168→  lastSyncAt: string | null;
+   169→  dbStats: { size: number; collections: number; lastSync: string | null } | null;
+   170→  setSyncStatus: (s: AppState["syncStatus"]) => void;
+   171→  syncToDatabase: () => Promise<boolean>;
+   172→  loadFromDatabase: () => Promise<boolean>;
+   173→  loadFromLocalStorage: () => void;
+   174→
+   175→  // Search
+   176→  searchQuery: string;
+   177→  setSearchQuery: (q: string) => void;
+   178→
+   179→  // Command palette
+   180→  commandOpen: boolean;
+   181→  setCommandOpen: (open: boolean) => void;
+   182→
+   183→  // Mobile sidebar drawer (so Topbar can open it and Sidebar can read/close it)
+   184→  mobileSidebarOpen: boolean;
+   185→  setMobileSidebarOpen: (open: boolean) => void;
+   186→
+   187→  // Notifications
+   188→  notifications: Notification[];
+   189→  markNotificationRead: (id: string) => void;
+   190→  markAllNotificationsRead: () => void;
+   191→  unreadCount: () => number;
+   192→
+   193→  // Selected student for cross-module navigation
+   194→  selectedStudentId: string | null;
+   195→  setSelectedStudent: (id: string | null) => void;
+   196→
+   197→  // Actions
+   198→  addStudent: (s: Student) => void;
+   199→  updateStudent: (id: string, patch: Partial<Student>) => void;
+   200→  deleteStudent: (id: string) => void;
+   201→  // promoteStudent removed — use updateStudent() directly from the UI
+   202→  addTeacher: (t: Teacher) => void;
+   203→  updateTeacher: (id: string, patch: Partial<Teacher>) => void;
+   204→  deleteTeacher: (id: string) => void;
+   205→  addStaff: (s: Staff) => void;
+   206→  updateStaff: (id: string, patch: Partial<Staff>) => void;
+   207→  deleteStaff: (id: string) => void;
+   208→  collectFee: (studentId: string, amount: number, mode: "Cash" | "Cheque" | "Bank Transfer", feeType: string, breakdown?: { tuition?: number; admission?: number; hostel?: number }) => void;
+   209→  markAttendance: (studentIds: string[], status: "Present" | "Absent" | "Late" | "Leave") => void;
+   210→
+   211→  // Document vault
+   212→  addDocument: (doc: StudentDocument) => void;
+   213→  deleteDocument: (id: string) => void;
+   214→
+   215→  // Communication log
+   216→  addCommLog: (log: CommunicationLog) => void;
+   217→  deleteCommLog: (id: string) => void;
+   218→
+   219→  // Transactions (income/expense ledger)
+   220→  addTransaction: (t: Transaction) => void;
+   221→  deleteTransaction: (id: string) => void;
+   222→
+   223→  // === Generic module data store ===
+   224→  // For entities that don't have dedicated typed collections (exams, leave, concessions, incidents, alumni, books, routes, inventory, events, hostel rooms).
+   225→  // Each collection is keyed by name and persisted to localStorage.
+   226→  moduleData: Record<string, any[]>;
+   227→  addModuleItem: (collection: string, item: any) => void;
+   228→  updateModuleItem: (collection: string, id: string, patch: any) => void;
+   229→  deleteModuleItem: (collection: string, id: string) => void;
+   230→  setModuleData: (collection: string, items: any[]) => void;
+   231→
+   232→  // Attendance records (per-student, per-day)
+   233→  attendanceRecords: AttendanceRecord[];
+   234→  saveAttendance: (records: AttendanceRecord[]) => void;
+   235→}
+   236→
+   237→// Attendance record — one per student per day
+   238→export interface AttendanceRecord {
+   239→  id: string;
+   240→  studentId: string;
+   241→  date: string; // ISO date YYYY-MM-DD
+   242→  status: "Present" | "Absent" | "Late" | "Leave" | "Half-Day";
+   243→  markedBy: string;
+   244→  markedAt: string;
+   245→}
+   246→
+   247→const ROLE_NAMES: Record<Role, string> = {
+   248→  admin: "Administrator",
+   249→  accountant: "Accountant",
+   250→  teacher: "Teacher",
+   251→};
+   252→
+   253→const DEFAULT_SCHOOL: SchoolInfo = {
+   254→  name: "",
+   255→  tagline: "",
+   256→  address: "",
+   257→  phone: "",
+   258→  email: "",
+   259→  logo: null,
+   260→  session: "",
+   261→};
+   262→
+   263→const DEFAULT_FEE_STRUCTURE: FeeStructureConfig = {
+   264→  classFees: {},
+   265→  hostelFee: 5000,
+   266→  lateFee: 500,
+   267→  dueDate: 10,
+   268→  feeItems: [
+   269→    { name: "Admission Fee", amount: 5000, type: "one-time", enabled: true, description: "One-time charge when student is admitted" },
+   270→    { name: "Annual Registration Fee", amount: 2000, type: "annual", enabled: true, description: "Charged once per academic year" },
+   271→    { name: "Tuition Fee", amount: 0, type: "monthly", enabled: true, description: "Monthly tuition — set per class" },
+   272→    { name: "Hostel Fee", amount: 5000, type: "monthly", enabled: false, description: "Monthly — only for hostellers" },
+   273→    { name: "Transport Fee", amount: 1500, type: "monthly", enabled: false, description: "Monthly — only for transport users" },
+   274→    { name: "Exam Fee", amount: 500, type: "annual", enabled: false, description: "Annual exam fee" },
+   275→    { name: "Library Security", amount: 1000, type: "one-time", enabled: false, description: "Refundable security deposit" },
+   276→    { name: "Lab Fee", amount: 800, type: "annual", enabled: false, description: "Annual science lab fee" },
+   277→  ],
+   278→};
+   279→
+   280→// === Module Control ===
+   281→// Modules that are always ON and cannot be disabled (system essentials)
+   282→export const ALWAYS_ON_MODULES: ModuleKey[] = ["dashboard", "settings"];
+   283→
+   284→// Default module config — all modules enabled by default
+   285→const DEFAULT_ENABLED_MODULES: Record<ModuleKey, boolean> = {
+   286→  dashboard: true, students: true, teachers: true, staff: true,
+   287→  classes: true, timetable: true, attendance: true, salary: true,
+   288→  fees: true, defaulters: true, results: true, certificates: true,
+   289→  reports: true, analytics: true, users: true, settings: true,
+   290→  ledger: true, exam: true, library: true, transport: true,
+   291→  hostel: true, inventory: true, events: true, discipline: true,
+   292→  alumni: true, parent: true, sms: true, leave: true, concession: true, ai: true,
+   293→};
+   294→
+   295→// saveEnabledModules and saveFeeStructure are still needed (called by store actions)
+   296→function saveEnabledModules(modules: Record<ModuleKey, boolean>) {
+   297→  if (typeof window === "undefined") return;
+   298→  try { window.localStorage.setItem("edudesk_modules", JSON.stringify(modules)); } catch {}
+   299→}
+   300→
+   301→function saveFeeStructure(fs: FeeStructureConfig) {
+   302→  if (typeof window === "undefined") return;
+   303→  try { window.localStorage.setItem("edudesk_fees", JSON.stringify(fs)); } catch {}
+   304→}
+   305→
+   306→// HYDRATION FIX: Always return defaults during store initialization.
+   307→// localStorage is loaded separately in a useEffect (loadFromLocalStorage)
+   308→// to avoid SSR/client mismatch which causes React hydration errors.
+   309→function loadSchool(): SchoolInfo { return DEFAULT_SCHOOL; }
+   310→function loadFeeStructure(): FeeStructureConfig { return DEFAULT_FEE_STRUCTURE; }
+   311→function loadEnabledModules(): Record<ModuleKey, boolean> { return DEFAULT_ENABLED_MODULES; }
+   312→function loadCollection<T>(key: string, fallback: T): T { return fallback; }
+   313→
+   314→// Client-only loader — called from useEffect in page.tsx
+   315→function loadFromLocalStorageClient(): Partial<AppState> {
+   316→  if (typeof window === "undefined") return {};
+   317→  try {
+   318→    const patch: Partial<AppState> = {};
+   319→
+   320→    // School
+   321→    const rawSchool = window.localStorage.getItem("edudesk_school");
+   322→    if (rawSchool) patch.school = { ...DEFAULT_SCHOOL, ...JSON.parse(rawSchool) };
+   323→
+   324→    // Fee structure
+   325→    const rawFees = window.localStorage.getItem("edudesk_fees");
+   326→    if (rawFees) {
+   327→      const parsed = JSON.parse(rawFees);
+   328→      const merged = { ...DEFAULT_FEE_STRUCTURE, ...parsed };
+   329→      if (!merged.feeItems || !Array.isArray(merged.feeItems) || merged.feeItems.length === 0) {
+   330→        merged.feeItems = DEFAULT_FEE_STRUCTURE.feeItems;
+   331→      }
+   332→      patch.feeStructure = merged;
+   333→    }
+   334→
+   335→    // Enabled modules
+   336→    const rawModules = window.localStorage.getItem("edudesk_modules");
+   337→    if (rawModules) patch.enabledModules = { ...DEFAULT_ENABLED_MODULES, ...JSON.parse(rawModules) };
+   338→
+   339→    // Collections
+   340→    for (const key of ["students", "teachers", "staff", "feeCollections", "activities", "documents", "commLogs", "transactions", "classes", "subjects", "moduleData", "attendanceRecords"]) {
+   341→      const raw = window.localStorage.getItem(`edudesk_${key}`);
+   342→      if (raw) {
+   343→        try { (patch as any)[key] = JSON.parse(raw); } catch {}
+   344→      }
+   345→    }
+   346→
+   347→    return patch;
+   348→  } catch {
+   349→    return {};
+   350→  }
+   351→}
+   352→
+   353→function saveSchool(s: SchoolInfo) {
+   354→  if (typeof window === "undefined") return;
+   355→  try { window.localStorage.setItem("edudesk_school", JSON.stringify(s)); } catch {}
+   356→}
+   357→
+   358→// Generic persistence helpers for collections
+   359→// saveCollection is still needed (called by store subscribe)
+   360→function saveCollection<T>(key: string, data: T) {
+   361→  if (typeof window === "undefined") return;
+   362→  try { window.localStorage.setItem(`edudesk_${key}`, JSON.stringify(data)); } catch {}
+   363→}
+   364→
+   365→const INITIAL_NOTIFICATIONS: Notification[] = [];
+   366→
+   367→// === CRITICAL: Clear old seed data BEFORE store creation ===
+   368→// This runs once on page load — if version changed, wipe ALL old data
+   369→if (typeof window !== "undefined") {
+   370→  const CURRENT_VERSION = "20.0-hydration-fix";
+   371→  const storedVersion = window.localStorage.getItem("edudesk_version");
+   372→  if (storedVersion !== CURRENT_VERSION) {
+   373→    const keysToRemove: string[] = [];
+   374→    for (let i = 0; i < window.localStorage.length; i++) {
+   375→      const k = window.localStorage.key(i);
+   376→      if (k && k.startsWith("edudesk_") && k !== "edudesk_version") {
+   377→        keysToRemove.push(k);
+   378→      }
+   379→    }
+   380→    keysToRemove.forEach(k => { try { window.localStorage.removeItem(k); } catch {} });
+   381→    window.localStorage.setItem("edudesk_version", CURRENT_VERSION);
+   382→    // Reset the auto-sync guard so the new session doesn't overwrite seed data
+   383→    isInitialLoadComplete = false;
+   384→  }
+   385→
+   386→  // ─── Auto-reset feePaidThisMonth on month boundary ───
+   387→  // On every page load, check if the current calendar month differs from
+   388→  // the students' lastPaidMonth. If so, reset feePaidThisMonth = false
+   389→  // and recharge outstandingAmount for the new month.
+   390→  // This prevents the "all students show Paid in January" bug.
+   391→  const currentMonth = localMonthStr(); // LOCAL YYYY-MM (UTC would miss month boundary east of GMT)
+   392→  const lastResetMonth = window.localStorage.getItem("edudesk_lastFeeReset");
+   393→  if (lastResetMonth !== currentMonth) {
+   394→    // Month has changed (or first run) — reset fee flags for all students.
+   395→    // IMPORTANT: must add monthlyFee to outstanding for ALL active students,
+   396→    // not just those who paid last month. Otherwise multi-month defaulters
+   397→    // never accumulate outstanding (their Feb fee is added when Feb begins,
+   398→    // but their March fee is never added because feePaidThisMonth stays
+   399→    // false from Feb onward).
+   400→    try {
+   401→      const rawStudents = window.localStorage.getItem("edudesk_students");
+   402→      if (rawStudents) {
+   403→        const studentsList = JSON.parse(rawStudents) as Student[];
+   404→        let changed = false;
+   405→        const updated = studentsList.map(s => {
+   406→          if (s.status !== "Active") return s;
+   407→          changed = true;
+   408→          return {
+   409→            ...s,
+   410→            // Always reset feePaidThisMonth for the new month — even if the
+   411→            // student didn't pay last month, the flag should be false for
+   412→            // the new month (they haven't paid THIS month yet).
+   413→            feePaidThisMonth: false,
+   414→            // Always add this month's fee to outstanding. If they paid last
+   415→            // month, outstanding was 0, now becomes monthlyFee. If they
+   416→            // didn't pay, outstanding was already monthlyFee, now becomes
+   417→            // 2× monthlyFee (correctly accumulating the defaulter's debt).
+   418→            outstandingAmount: (s.outstandingAmount || 0) + (s.monthlyFee || 0),
+   419→            lastPaidMonth: s.lastPaidMonth || lastResetMonth || currentMonth,
+   420→          };
+   421→        });
+   422→        if (changed) {
+   423→          window.localStorage.setItem("edudesk_students", JSON.stringify(updated));
+   424→          console.log(`[Auto-Reset] Fee flags reset for new month: ${currentMonth} (was ${lastResetMonth || "never"})`);
+   425→        }
+   426→      }
+   427→      window.localStorage.setItem("edudesk_lastFeeReset", currentMonth);
+   428→    } catch {}
+   429→  }
+   430→}
+   431→
+   432→export const useAppStore = create<AppState>((set, get) => ({
+   433→  role: "admin",
+   434→  setRole: (role) => set({ role, userName: ROLE_NAMES[role] }),
+   435→  userName: ROLE_NAMES.admin,
+   436→
+   437→  activeModule: "dashboard",
+   438→  setActiveModule: (m) => set({ activeModule: m }),
+   439→
+   440→  // Module visibility (on/off)
+   441→  enabledModules: loadEnabledModules(),
+   442→  toggleModule: (m) => set((state) => {
+   443→    if (ALWAYS_ON_MODULES.includes(m)) return state; // skip always-on
+   444→    const next = { ...state.enabledModules, [m]: !state.enabledModules[m] };
+   445→    saveEnabledModules(next);
+   446→    return { enabledModules: next };
+   447→  }),
+   448→  setModuleEnabled: (m, enabled) => set((state) => {
+   449→    if (ALWAYS_ON_MODULES.includes(m)) return state;
+   450→    const next = { ...state.enabledModules, [m]: enabled };
+   451→    saveEnabledModules(next);
+   452→    return { enabledModules: next };
+   453→  }),
+   454→  setAllModulesEnabled: (enabled) => set((state) => {
+   455→    const next = { ...state.enabledModules };
+   456→    (Object.keys(next) as ModuleKey[]).forEach(k => {
+   457→      if (!ALWAYS_ON_MODULES.includes(k)) next[k] = enabled;
+   458→    });
+   459→    saveEnabledModules(next);
+   460→    return { enabledModules: next };
+   461→  }),
+   462→
+   463→  school: loadSchool(),
+   464→  updateSchool: (patch) => {
+   465→    const next = { ...get().school, ...patch };
+   466→    saveSchool(next);
+   467→    set({ school: next });
+   468→  },
+   469→  setLogo: (logo) => {
+   470→    const next = { ...get().school, logo };
+   471→    saveSchool(next);
+   472→    set({ school: next });
+   473→  },
+   474→
+   475→  feeStructure: loadFeeStructure(),
+   476→  updateFeeStructure: (patch) => {
+   477→    const next = { ...get().feeStructure, ...patch };
+   478→    saveFeeStructure(next);
+   479→    set({ feeStructure: next });
+   480→  },
+   481→  setClassFee: (className, amount) => {
+   482→    const next = { ...get().feeStructure, classFees: { ...get().feeStructure.classFees, [className]: amount } };
+   483→    saveFeeStructure(next);
+   484→    set({ feeStructure: next });
+   485→  },
+   486→
+   487→  classes: loadCollection("classes", []),
+   488→  subjects: loadCollection("subjects", []),
+   489→  addClass: (cls) => set((state) => ({ classes: [...state.classes, cls] })),
+   490→  updateClass: (name, patch) => set((state) => ({ classes: state.classes.map(c => c.name === name ? { ...c, ...patch } : c) })),
+   491→  deleteClass: (name) => set((state) => ({ classes: state.classes.filter(c => c.name !== name) })),
+   492→  addSubject: (subject) => set((state) => ({ subjects: [...state.subjects, subject] })),
+   493→  deleteSubject: (subject) => set((state) => ({ subjects: state.subjects.filter(s => s !== subject) })),
+   494→
+   495→  students: loadCollection("students", STUDENTS),
+   496→  teachers: loadCollection("teachers", TEACHERS),
+   497→  staff: loadCollection("staff", STAFF),
+   498→  feeCollections: loadCollection("feeCollections", FEE_COLLECTIONS),
+   499→  activities: loadCollection("activities", ACTIVITIES),
+   500→
+   501→  isDark: false,
+   502→  toggleTheme: () => set((s) => ({ isDark: !s.isDark })),
+   503→
+   504→  // ─── Database sync ───
+   505→  syncStatus: "idle",
+   506→  lastSyncAt: null,
+   507→  dbStats: null,
+   508→  setSyncStatus: (s) => set({ syncStatus: s }),
+   509→  syncToDatabase: async () => {
+   510→    set({ syncStatus: "syncing" });
+   511→    try {
+   512→      const state = get();
+   513→      const stateToSave = {
+   514→        students: state.students,
+   515→        teachers: state.teachers,
+   516→        staff: state.staff,
+   517→        feeCollections: state.feeCollections,
+   518→        activities: state.activities,
+   519→        documents: state.documents,
+   520→        commLogs: state.commLogs,
+   521→        transactions: state.transactions,
+   522→        classes: state.classes,
+   523→        subjects: state.subjects,
+   524→        moduleData: state.moduleData,
+   525→        attendanceRecords: state.attendanceRecords,
+   526→        school: state.school,
+   527→        feeStructure: state.feeStructure,
+   528→        enabledModules: state.enabledModules,
+   529→      };
+   530→      const res = await fetch("/api/state", {
+   531→        method: "POST",
+   532→        headers: { "Content-Type": "application/json" },
+   533→        body: JSON.stringify({ state: stateToSave }),
+   534→      });
+   535→      const data = await res.json();
+   536→      if (data.success) {
+   537→        set({ syncStatus: "online", lastSyncAt: new Date().toISOString(), dbStats: data.stats });
+   538→        return true;
+   539→      } else {
+   540→        set({ syncStatus: "error" });
+   541→        return false;
+   542→      }
+   543→    } catch (e) {
+   544→      // Network error — we're offline, data is still in localStorage
+   545→      set({ syncStatus: "offline" });
+   546→      return false;
+   547→    }
+   548→  },
+   549→  loadFromLocalStorage: () => {
+   550→    const patch = loadFromLocalStorageClient();
+   551→    if (Object.keys(patch).length > 0) {
+   552→      set(patch);
+   553→    }
+   554→  },
+   555→  loadFromDatabase: async () => {
+   556→    // Set the flag IMMEDIATELY (synchronously, before any async work)
+   557→    // This prevents the subscribe block from syncing empty state to SQLite
+   558→    // before we've had a chance to load the real data
+   559→    isInitialLoadComplete = false;
+   560→    set({ syncStatus: "syncing" });
+   561→    try {
+   562→      const res = await fetch("/api/state", { method: "GET" });
+   563→      const data = await res.json();
+   564→      if (data.success && data.state) {
+   565→        const s = data.state;
+   566→        // Only update collections that exist in the database (don't overwrite with undefined)
+   567→        const patch: Partial<AppState> = { syncStatus: "online", dbStats: data.stats, lastSyncAt: new Date().toISOString() };
+   568→        if (s.students) patch.students = s.students;
+   569→        if (s.teachers) patch.teachers = s.teachers;
+   570→        if (s.staff) patch.staff = s.staff;
+   571→        if (s.feeCollections) patch.feeCollections = s.feeCollections;
+   572→        if (s.activities) patch.activities = s.activities;
+   573→        if (s.documents) patch.documents = s.documents;
+   574→        if (s.commLogs) patch.commLogs = s.commLogs;
+   575→        if (s.transactions) patch.transactions = s.transactions;
+   576→        if (s.classes) patch.classes = s.classes;
+   577→        if (s.subjects) patch.subjects = s.subjects;
+   578→        if (s.moduleData) patch.moduleData = s.moduleData;
+   579→        if (s.attendanceRecords) patch.attendanceRecords = s.attendanceRecords;
+   580→        if (s.school) patch.school = s.school;
+   581→        if (s.feeStructure) patch.feeStructure = s.feeStructure;
+   582→        if (s.enabledModules) patch.enabledModules = s.enabledModules;
+   583→        set(patch);
+   584→        // Also update localStorage as cache
+   585→        if (typeof window !== "undefined") {
+   586→          Object.entries(s).forEach(([key, value]) => {
+   587→            try { window.localStorage.setItem(`edudesk_${key}`, JSON.stringify(value)); } catch {}
+   588→          });
+   589→        }
+   590→        // Mark initial load complete AFTER state is set
+   591→        // Use setTimeout to ensure the set() above (which triggers subscribe) completes first
+   592→        // with isInitialLoadComplete still false, THEN enable auto-sync
+   593→        setTimeout(() => { isInitialLoadComplete = true; }, 500);
+   594→        return true;
+   595→      }
+   596→      // Even if SQLite was empty, enable auto-sync so future changes are saved
+   597→      setTimeout(() => { isInitialLoadComplete = true; }, 500);
+   598→      set({ syncStatus: "offline" });
+   599→      return false;
+   600→    } catch (e) {
+   601→      // On error, enable auto-sync so localStorage data gets saved to SQLite
+   602→      setTimeout(() => { isInitialLoadComplete = true; }, 500);
+   603→      set({ syncStatus: "offline" });
+   604→      return false;
+   605→    }
+   606→  },
+   607→
+   608→  searchQuery: "",
+   609→  setSearchQuery: (q) => set({ searchQuery: q }),
+   610→
+   611→  commandOpen: false,
+   612→  setCommandOpen: (open) => set({ commandOpen: open }),
+   613→
+   614→  mobileSidebarOpen: false,
+   615→  setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
+   616→
+   617→  notifications: INITIAL_NOTIFICATIONS,
+   618→  markNotificationRead: (id) => set((s) => ({
+   619→    notifications: s.notifications.map(n => n.id === id ? { ...n, read: true } : n),
+   620→  })),
+   621→  markAllNotificationsRead: () => set((s) => ({
+   622→    notifications: s.notifications.map(n => ({ ...n, read: true })),
+   623→  })),
+   624→  unreadCount: () => get().notifications.filter(n => !n.read).length,
+   625→
+   626→  selectedStudentId: null,
+   627→  setSelectedStudent: (id) => set({ selectedStudentId: id }),
+   628→
+   629→  addStudent: (s) => set((state) => ({ students: [s, ...state.students] })),
+   630→
+   631→  updateStudent: (id, patch) => set((state) => ({
+   632→    students: state.students.map(s => s.id === id ? { ...s, ...patch } : s),
+   633→  })),
+   634→
+   635→  deleteStudent: (id) => set((state) => ({
+   636→    students: state.students.filter(s => s.id !== id),
+   637→    // Clean up PII: delete all documents belonging to this student
+   638→    documents: state.documents.filter(d => d.studentId !== id),
+   639→    // Clean up communication logs
+   640→    commLogs: state.commLogs.filter(l => l.studentId !== id),
+   641→    // NOTE: feeCollections and attendanceRecords are kept for audit trail
+   642→    // (the student's name is still embedded in feeCollections.studentName)
+   643→  })),
+   644→
+   645→  // promoteStudent action removed — the UI uses updateStudent() directly
+   646→  // with proper roll-number computation, fee adjustment, and academicStatus.
+   647→  // The old action used Math.random() for roll numbers which caused collisions.
+   648→
+   649→  addTeacher: (t) => set((state) => ({ teachers: [t, ...state.teachers] })),
+   650→
+   651→  updateTeacher: (id, patch) => set((state) => ({
+   652→    teachers: state.teachers.map(t => t.id === id ? { ...t, ...patch } : t),
+   653→  })),
+   654→
+   655→  deleteTeacher: (id) => set((state) => ({
+   656→    teachers: state.teachers.filter(t => t.id !== id),
+   657→  })),
+   658→
+   659→  addStaff: (s) => set((state) => ({ staff: [s, ...state.staff] })),
+   660→
+   661→  updateStaff: (id, patch) => set((state) => ({
+   662→    staff: state.staff.map(s => s.id === id ? { ...s, ...patch } : s),
+   663→  })),
+   664→
+   665→  deleteStaff: (id) => set((state) => ({
+   666→    staff: state.staff.filter(s => s.id !== id),
+   667→  })),
+   668→
+   669→  collectFee: (studentId, amount, mode, feeType, breakdown) => {
+   670→    const state = get();
+   671→    const student = state.students.find(s => s.id === studentId);
+   672→    if (!student) return;
+   673→    const receiptNo = `RCPT-${localDateStr().replace(/-/g, "")}-${String(Date.now()).slice(-6)}`;
+   674→    const newCollection: FeeCollection = {
+   675→      id: `FC-${Date.now()}`,
+   676→      receiptNo,
+   677→      studentId,
+   678→      studentName: student.name,
+   679→      class: student.class,
+   680→      date: localDateStr(),
+   681→      amount,
+   682→      mode,
+   683→      tuition: breakdown?.tuition,
+   684→      admission: breakdown?.admission,
+   685→      hostel: breakdown?.hostel,
+   686→      feeType,
+   687→    };
+   688→    const newActivity: Activity = {
+   689→      id: `A${state.activities.length + 1}`,
+   690→      timestamp: new Date().toISOString().replace("T", " ").slice(0, 16),
+   691→      user: state.userName,
+   692→      action: "Fee Collected",
+   693→      description: `Rs. ${amount.toLocaleString()} from ${student.name} (${student.class}) — ${feeType}`,
+   694→      type: "fee",
+   695→    };
+   696→    set({
+   697→      feeCollections: [newCollection, ...state.feeCollections],
+   698→      students: state.students.map(s => {
+   699→        if (s.id !== studentId) return s;
+   700→        const newOutstanding = Math.max(0, (s.outstandingAmount || 0) - amount);
+   701→        // Only mark feePaidThisMonth = true when outstanding reaches 0
+   702→        // Partial payments keep the flag false so the student still appears in Defaulters
+   703→        const fullyPaid = newOutstanding <= 0;
+   704→        return {
+   705→          ...s,
+   706→          feePaidThisMonth: fullyPaid,
+   707→          lastPaidMonth: fullyPaid ? localMonthStr() : s.lastPaidMonth,
+   708→          outstandingAmount: newOutstanding,
+   709→        };
+   710→      }),
+   711→      activities: [newActivity, ...state.activities],
+   712→    });
+   713→  },
+   714→
+   715→  markAttendance: (studentIds, status) => {
+   716→    const state = get();
+   717→    const newActivity: Activity = {
+   718→      id: `A${state.activities.length + 1}`,
+   719→      timestamp: new Date().toISOString().replace("T", " ").slice(0, 16),
+   720→      user: state.userName,
+   721→      action: "Attendance Marked",
+   722→      description: `${studentIds.length} students marked as ${status}`,
+   723→      type: "attendance",
+   724→    };
+   725→    set({ activities: [newActivity, ...state.activities] });
+   726→  },
+   727→
+   728→  documents: [],
+   729→  addDocument: (doc) => set((state) => ({ documents: [doc, ...state.documents] })),
+   730→  deleteDocument: (id) => set((state) => ({ documents: state.documents.filter(d => d.id !== id) })),
+   731→
+   732→  commLogs: [],
+   733→  addCommLog: (log) => set((state) => ({ commLogs: [log, ...state.commLogs] })),
+   734→  deleteCommLog: (id) => set((state) => ({ commLogs: state.commLogs.filter(l => l.id !== id) })),
+   735→
+   736→  transactions: [],
+   737→  addTransaction: (t) => set((state) => ({ transactions: [t, ...state.transactions] })),
+   738→  deleteTransaction: (id) => set((state) => ({ transactions: state.transactions.filter(t => t.id !== id) })),
+   739→
+   740→  // === Generic module data store ===
+   741→  moduleData: loadCollection("moduleData", {}),
+   742→  addModuleItem: (collection, item) => set((state) => {
+   743→    const current = state.moduleData[collection] || [];
+   744→    const next = { ...state.moduleData, [collection]: [item, ...current] };
+   745→    saveCollection("moduleData", next);
+   746→    return { moduleData: next };
+   747→  }),
+   748→  updateModuleItem: (collection, id, patch) => set((state) => {
+   749→    const current = state.moduleData[collection] || [];
+   750→    const next = { ...state.moduleData, [collection]: current.map((it: any) => it.id === id ? { ...it, ...patch } : it) };
+   751→    saveCollection("moduleData", next);
+   752→    return { moduleData: next };
+   753→  }),
+   754→  deleteModuleItem: (collection, id) => set((state) => {
+   755→    const current = state.moduleData[collection] || [];
+   756→    const next = { ...state.moduleData, [collection]: current.filter((it: any) => it.id !== id) };
+   757→    saveCollection("moduleData", next);
+   758→    return { moduleData: next };
+   759→  }),
+   760→  setModuleData: (collection, items) => set((state) => {
+   761→    const next = { ...state.moduleData, [collection]: items };
+   762→    saveCollection("moduleData", next);
+   763→    return { moduleData: next };
+   764→  }),
+   765→
+   766→  // Attendance records (per-student, per-day)
+   767→  attendanceRecords: loadCollection("attendanceRecords", []),
+   768→  saveAttendance: (records) => set((state) => {
+   769→    // Merge: replace any existing record with same studentId+date
+   770→    const existing = state.attendanceRecords.filter(r =>
+   771→      !records.some(nr => nr.studentId === r.studentId && nr.date === r.date)
+   772→    );
+   773→    const next = [...records, ...existing];
+   774→    saveCollection("attendanceRecords", next);
+   775→    return { attendanceRecords: next };
+   776→  }),
+   777→}));
+   778→
+   779→// Auto-sync guard variables — declared early (before version-bump block uses them)
+   780→// These prevent the subscribe block from syncing empty state to the JSON DB
+   781→// before loadFromDatabase() has had a chance to load real data
+   782→let sqliteSyncTimer: ReturnType<typeof setTimeout> | null = null;
+   783→// isInitialLoadComplete is already declared at line 26 above
+   784→
+   785→// Throttle localStorage writes to avoid memory pressure
+   786→let localStorageTimer: ReturnType<typeof setTimeout> | null = null;
+   787→
+   788→useAppStore.subscribe((state) => {
+   789→  // 1. Throttled localStorage save (offline cache) — 500ms debounce
+   790→  // Writing 12 collections synchronously on every state change causes memory pressure
+   791→  if (localStorageTimer) clearTimeout(localStorageTimer);
+   792→  localStorageTimer = setTimeout(() => {
+   793→    saveCollection("students", state.students);
+   794→    saveCollection("teachers", state.teachers);
+   795→    saveCollection("staff", state.staff);
+   796→    saveCollection("feeCollections", state.feeCollections);
+   797→    saveCollection("activities", state.activities);
+   798→    saveCollection("documents", state.documents);
+   799→    saveCollection("commLogs", state.commLogs);
+   800→    saveCollection("transactions", state.transactions);
+   801→    saveCollection("classes", state.classes);
+   802→    saveCollection("subjects", state.subjects);
+   803→    saveCollection("moduleData", state.moduleData);
+   804→    saveCollection("attendanceRecords", state.attendanceRecords);
+   805→  }, 500);
+   806→
+   807→  // 2. Debounced JSON DB sync (source of truth) — 5 second delay after last change
+   808→  // SKIP until initial load from DB has completed — prevents overwriting seeded data
+   809→  if (!isInitialLoadComplete) return;
+   810→  if (sqliteSyncTimer) clearTimeout(sqliteSyncTimer);
+   811→  sqliteSyncTimer = setTimeout(async () => {
+   812→    try {
+   813→      const stateToSave = {
+   814→        students: state.students,
+   815→        teachers: state.teachers,
+   816→        staff: state.staff,
+   817→        feeCollections: state.feeCollections,
+   818→        activities: state.activities,
+   819→        documents: state.documents,
+   820→        commLogs: state.commLogs,
+   821→        transactions: state.transactions,
+   822→        classes: state.classes,
+   823→        subjects: state.subjects,
+   824→        moduleData: state.moduleData,
+   825→        attendanceRecords: state.attendanceRecords,
+   826→        school: state.school,
+   827→        feeStructure: state.feeStructure,
+   828→        enabledModules: state.enabledModules,
+   829→      };
+   830→      const res = await fetch("/api/state", {
+   831→        method: "POST",
+   832→        headers: { "Content-Type": "application/json" },
+   833→        body: JSON.stringify({ state: stateToSave }),
+   834→      });
+   835→      const data = await res.json();
+   836→      if (data.success) {
+   837→        useAppStore.setState({ syncStatus: "online", lastSyncAt: new Date().toISOString(), dbStats: data.stats });
+   838→      }
+   839→    } catch (e) {
+   840→      // Offline — data is safe in localStorage, will sync when back online
+   841→      useAppStore.setState({ syncStatus: "offline" });
+   842→    }
+   843→  }, 5000);
+   844→});
+   845→
+   846→// ─── enableAutoSync is no longer needed ───
+   847→// loadFromDatabase() now sets isInitialLoadComplete = true via setTimeout
+   848→// after the state has been loaded, which automatically enables auto-sync.
+   849→// This prevents the race condition where the subscribe block would overwrite
+   850→// seeded data before loadFromDatabase() had a chance to run.
+   851→export function enableAutoSync() {
+   852→  isInitialLoadComplete = true;
+   853→}
+   854→

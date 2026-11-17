@@ -1,0 +1,6 @@
+1:"$Sreact.fragment"
+2:I[97367,["/_next/static/chunks/ff1a16fafef87110.js","/_next/static/chunks/c7542caa9066774b.js"],"ViewportBoundary"]
+3:I[97367,["/_next/static/chunks/ff1a16fafef87110.js","/_next/static/chunks/c7542caa9066774b.js"],"MetadataBoundary"]
+4:"$Sreact.suspense"
+5:I[27201,["/_next/static/chunks/ff1a16fafef87110.js","/_next/static/chunks/c7542caa9066774b.js"],"IconMark"]
+0:{"buildId":"2LscFDJW8X8382AKSSbwf","rsc":["$","$1","h",{"children":[null,["$","$L2",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","div",null,{"hidden":true,"children":["$","$L3",null,{"children":["$","$4",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"EduDesk — School Management System"}],["$","meta","1",{"name":"description","content":"Offline desktop application for school management: students, teachers, fees, salary, results, certificates, and analytics."}],["$","meta","2",{"name":"author","content":"EduDesk"}],["$","meta","3",{"name":"keywords","content":"School Management,Desktop App,Education,Fees,Salary,Results"}],["$","link","4",{"rel":"icon","href":"https://z-cdn.chatglm.cn/z-ai/static/logo.svg"}],["$","$L5","5",{}]]}]}]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"loading":null,"isPartial":false}

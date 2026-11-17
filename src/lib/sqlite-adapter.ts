@@ -25,6 +25,7 @@
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
+import { PLAN_DEFINITIONS } from "./plans";
 
 // ─── Database file location ───
 // Configurable via SQLITE_DB_PATH env var; defaults to ./school-data.db
@@ -46,7 +47,7 @@ if (!fs.existsSync(dbDir)) {
 let db: Database.Database | null = null;
 let connectionError: string | null = null;
 
-function getDb(): Database.Database {
+export function getDb(): Database.Database {
   if (db) return db;
   try {
     db = new Database(DB_PATH);
@@ -70,7 +71,112 @@ function getDb(): Database.Database {
       );
       INSERT OR IGNORE INTO app_meta (key, value) VALUES ('schema_version', '1');
       INSERT OR IGNORE INTO app_meta (key, value) VALUES ('created_at', datetime('now'));
+
+      -- ═══════════════════════════════════════════════════════════
+      -- v2 SaaS TABLES — Multi-tenant subscription layer
+      -- (see docs/SUBSCRIPTION_ARCHITECTURE.md §3)
+      -- All CREATE TABLE IF NOT EXISTS — idempotent.
+      -- ═══════════════════════════════════════════════════════════
+
+      -- Tenants (one row per school)
+      CREATE TABLE IF NOT EXISTS tenants (
+        id           TEXT PRIMARY KEY NOT NULL,
+        name         TEXT NOT NULL,
+        slug         TEXT NOT NULL UNIQUE,
+        domain       TEXT,
+        status       TEXT NOT NULL DEFAULT 'active'
+                       CHECK (status IN ('active','suspended','deleted')),
+        max_users    INTEGER NOT NULL DEFAULT 50,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      -- Plans (seeded from src/lib/plans.ts on boot, editable by SaaS admin)
+      CREATE TABLE IF NOT EXISTS plans (
+        tier          TEXT PRIMARY KEY NOT NULL,
+        name          TEXT NOT NULL,
+        description   TEXT,
+        price_monthly INTEGER NOT NULL DEFAULT 0,
+        trial_days    INTEGER NOT NULL DEFAULT 0,
+        modules       TEXT NOT NULL DEFAULT '[]', -- JSON array of ModuleKey
+        features      TEXT NOT NULL DEFAULT '{}', -- JSON object
+        max_students  INTEGER NOT NULL DEFAULT 0,
+        max_users     INTEGER NOT NULL DEFAULT 1,
+        updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      -- Subscriptions (one active per tenant; tracks trial + paid status)
+      CREATE TABLE IF NOT EXISTS subscriptions (
+        id              TEXT PRIMARY KEY NOT NULL,
+        tenant_id       TEXT NOT NULL REFERENCES tenants(id),
+        plan_tier       TEXT NOT NULL REFERENCES plans(tier),
+        status          TEXT NOT NULL DEFAULT 'trial'
+                          CHECK (status IN ('trial','trial_expired','active','past_due','canceled')),
+        trial_ends_at   TEXT,
+        current_period_start TEXT,
+        current_period_end   TEXT,
+        created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_subscriptions_tenant ON subscriptions(tenant_id);
+
+      -- School users (admin/teacher/accountant per tenant)
+      CREATE TABLE IF NOT EXISTS users (
+        id           TEXT PRIMARY KEY NOT NULL,
+        tenant_id    TEXT NOT NULL REFERENCES tenants(id),
+        email        TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        role         TEXT NOT NULL DEFAULT 'admin'
+                       CHECK (role IN ('admin','accountant','teacher')),
+        status       TEXT NOT NULL DEFAULT 'active',
+        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (tenant_id, email)
+      );
+      CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
+
+      -- SaaS admins (the SaaS owner — YOU — who manages all tenants)
+      CREATE TABLE IF NOT EXISTS saas_admins (
+        id            TEXT PRIMARY KEY NOT NULL,
+        email         TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      -- Audit log (SaaS admin actions on tenants)
+      CREATE TABLE IF NOT EXISTS saas_audit_log (
+        id          TEXT PRIMARY KEY NOT NULL,
+        admin_id    TEXT NOT NULL REFERENCES saas_admins(id),
+        action      TEXT NOT NULL,
+        tenant_id   TEXT REFERENCES tenants(id),
+        details     TEXT, -- JSON
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_audit_tenant ON saas_audit_log(tenant_id);
     `);
+
+    // ─── Seed plans from src/lib/plans.ts (idempotent — INSERT OR IGNORE) ───
+    // The plans table is the runtime source of truth for which modules
+    // each tier unlocks. SaaS admin can override via /saas-admin/plans.
+    const seedPlan = db.prepare(`
+      INSERT OR IGNORE INTO plans (tier, name, description, price_monthly, trial_days, modules, features, max_students, max_users)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const def of Object.values(PLAN_DEFINITIONS)) {
+      seedPlan.run(
+        def.tier,
+        def.name,
+        def.description,
+        def.priceMonthly,
+        def.trialDays,
+        JSON.stringify(def.modules),
+        JSON.stringify(def.features),
+        def.maxStudents,
+        def.maxUsers,
+      );
+    }
+
     connectionError = null;
     return db;
   } catch (e: any) {
