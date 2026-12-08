@@ -1,5 +1,7 @@
 # 🏫 School Management System
 
+![Language](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white) ![Platform](https://img.shields.io/badge/platform-Web-24292F?logo=project&logoColor=white) ![Stars](https://img.shields.io/github/stars/shoaibarshad80/School-Mangment-System-app?style=social) ![Last%20Commit](https://img.shields.io/github/last-commit/shoaibarshad80/School-Mangment-System-app/main?label=last%20commit)
+
 A comprehensive, offline-first school/college management desktop application built with **Next.js 16**, **React**, **TypeScript**, **Tailwind CSS**, and **shadcn/ui**. Designed for offline use with automatic data persistence via file-based JSON database.
 
 ## ✨ Features
@@ -204,3 +206,9 @@ This project is private and proprietary.
 
 **shabii804**
 GitHub: [@shabii804](https://github.com/shabii804)
+
+---
+
+⭐ **Found this project useful? Give it a star — it really helps!**
+
+Connect: [GitHub](https://github.com/shoaibarshad80) · [Portfolio](https://shoaibarshad-seven.vercel.app) · [LinkedIn](https://linkedin.com/in/shoaib-arshad-24200339b)
