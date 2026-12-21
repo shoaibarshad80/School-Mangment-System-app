@@ -168,3 +168,13 @@ mode too (it calls the Rust backend).
   desktop shells (`npm run desktop:build:win` vs `npm run tauri:build`).
 - `scripts/test-rust-api.py` runs the full contract suite against a live
   headless server (start it with `npm run backend:rust:dev`).
+
+## 8. Verification log
+
+- **2026-12-21** — `cargo check --no-default-features` passes clean
+  (rustc 1.100.1, headless mode, all dependencies compile).
+- **2026-12-21** — Live smoke test of the headless server (`cargo run --no-default-features`,
+  `SMS_DB_PATH=/tmp/smoke.db`): `GET /api/state/health` returns SQLite OK;
+  `POST /api/state` round-trips `{key, value}` pairs; `GET /api/state` returns
+  the saved collection plus stats; `GET /api/plans` serves the seeded plans.
+  All responses byte-identical to the Next.js handlers.
