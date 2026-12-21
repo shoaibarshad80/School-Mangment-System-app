@@ -1,0 +1,323 @@
+// ═══════════════════════════════════════════════════════════════
+// HTTP API — Rust mirror of ALL Next.js route handlers
+//
+// Every endpoint returns byte-compatible JSON with the Next.js
+// version, so the frontend works unchanged in both modes:
+//
+//   Browser mode  → fetch("/api/state")        → Next.js route.ts
+//   Desktop mode  → apiFetch("/api/state")     → this Rust server
+//
+// Endpoints (13 total — 11 original + reactivate + trailing health):
+//   GET    /api/state
+//   POST   /api/state           ({state} or {key, value})
+//   DELETE /api/state
+//   GET    /api/state/health
+//   GET    /api/plans
+//   GET    /api/saas-admin/plans
+//   PATCH  /api/saas-admin/plans
+//   POST   /api/saas-admin/plans/update            (form)
+//   POST   /api/saas-admin/schools/{id}/change-plan (form)
+//   POST   /api/saas-admin/schools/{id}/suspend    (form)
+//   POST   /api/saas-admin/schools/{id}/reactivate (form)
+//   POST   /api/saas-admin/schools/{id}/extend-trial (form)
+// ═══════════════════════════════════════════════════════════════
+
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+    Form, Json, Router,
+};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tower_http::cors::CorsLayer;
+
+use crate::db::{self, Db};
+
+pub struct AppState {
+    pub db: Db,
+}
+
+type SharedState = Arc<AppState>;
+
+// ─── Helpers ───
+
+fn json_response(v: Value) -> Response {
+    Json(v).into_response()
+}
+
+fn error_response(status: StatusCode, msg: &str) -> Response {
+    (status, Json(json!({ "error": msg }))).into_response()
+}
+
+fn valid_tier(tier: &str) -> bool {
+    ["trial", "pro", "enterprise"].contains(&tier)
+}
+
+// ═══════════════════════════════════════════════════════════════
+// /api/state — the Zustand state-sync endpoint
+// ═══════════════════════════════════════════════════════════════
+
+/// GET /api/state — load all state (mirrors route.ts GET)
+async fn get_state(State(state): State<SharedState>) -> Response {
+    let state_obj = state.db.load_all_state();
+    let stats = state.db.stats();
+    json_response(json!({
+        "success": true,
+        "state": state_obj,
+        "stats": {
+            "size": stats.size,
+            "collections": stats.collections,
+            "lastSync": stats.last_sync,
+        },
+        "timestamp": db::now_iso(),
+    }))
+}
+
+/// POST /api/state — save all state or one collection (mirrors route.ts POST)
+async fn post_state(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
+    // Single-collection save: { key: "students", value: [...] }
+    let key = body.get("key").and_then(|v| v.as_str()).map(String::from);
+    let has_value = body.get("value").map(|v| !v.is_null()).unwrap_or(false);
+
+    if let (Some(key), true) = (key, has_value) {
+        let value = body.get("value").unwrap();
+        let ok = state.db.save_state(&key, value);
+        return json_response(json!({ "success": ok, "key": key }));
+    }
+
+    // Full state save: { state: { students: [...], ... } }
+    if let Some(s) = body.get("state") {
+        if s.is_object() {
+            let ok = state.db.save_all_state(s);
+            let stats = state.db.stats();
+            return json_response(json!({
+                "success": ok,
+                "stats": {
+                    "size": stats.size,
+                    "collections": stats.collections,
+                    "lastSync": stats.last_sync,
+                },
+                "timestamp": db::now_iso(),
+            }));
+        }
+    }
+
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({
+            "success": false,
+            "error": "Invalid request body. Expected { state } or { key, value }"
+        })),
+    )
+        .into_response()
+}
+
+/// DELETE /api/state — clear all data (mirrors route.ts DELETE)
+async fn delete_state(State(state): State<SharedState>) -> Response {
+    let ok = state.db.clear_all_state();
+    json_response(json!({ "success": ok }))
+}
+
+/// GET /api/state/health — DB health check (mirrors health/route.ts)
+async fn health(State(state): State<SharedState>) -> Response {
+    let started = std::time::Instant::now();
+    match state.db.test_connection() {
+        Ok(()) => {
+            let ms = started.elapsed().as_millis() as i64;
+            json_response(json!({
+                "success": true,
+                "backend": "sqlite",
+                "dbPath": state.db.path.display().to_string(),
+                "responseTimeMs": ms,
+                "timestamp": db::now_iso(),
+            }))
+        }
+        Err(e) => {
+            let ms = started.elapsed().as_millis() as i64;
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({
+                    "success": false,
+                    "backend": "sqlite",
+                    "dbPath": state.db.path.display().to_string(),
+                    "responseTimeMs": ms,
+                    "error": e,
+                    "timestamp": db::now_iso(),
+                })),
+            )
+                .into_response()
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// /api/plans — public pricing
+// ═══════════════════════════════════════════════════════════════
+
+async fn public_plans(State(state): State<SharedState>) -> Response {
+    match state.db.list_plans() {
+        Ok(plans) => json_response(json!({ "success": true, "plans": plans })),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// /api/saas-admin/plans — list + PATCH
+// ═══════════════════════════════════════════════════════════════
+
+async fn admin_plans(State(state): State<SharedState>) -> Response {
+    match state.db.list_plans_admin() {
+        Ok(plans) => json_response(json!({ "success": true, "plans": plans })),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// PATCH /api/saas-admin/plans
+/// Body: { tier, priceMonthly?, maxStudents?, maxUsers?, trialDays? }
+async fn patch_plan(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
+    let tier = body.get("tier").and_then(|v| v.as_str()).unwrap_or("");
+    if !valid_tier(tier) {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "Invalid tier. Must be 'trial', 'pro', or 'enterprise'",
+        );
+    }
+
+    // TS: typeof x === "number" && x >= 0
+    let num_field =
+        |name: &str| -> Option<i64> { body.get(name).and_then(|v| v.as_i64()).filter(|v| *v >= 0) };
+    let price_monthly = num_field("priceMonthly");
+    let max_students = num_field("maxStudents");
+    let max_users = num_field("maxUsers");
+    let trial_days = num_field("trialDays");
+
+    if price_monthly.is_none()
+        && max_students.is_none()
+        && max_users.is_none()
+        && trial_days.is_none()
+    {
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "No valid fields to update. Provide priceMonthly, maxStudents, maxUsers, or trialDays.",
+        );
+    }
+
+    match state.db.update_plan(tier, price_monthly, max_students, max_users, trial_days) {
+        Ok(Some(plan)) => json_response(json!({ "success": true, "plan": plan })),
+        Ok(None) => error_response(
+            StatusCode::NOT_FOUND,
+            &format!("Plan '{}' not found", tier),
+        ),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Form-based endpoints (same shape as the Next.js form handlers)
+// ═══════════════════════════════════════════════════════════════
+
+type FormData = Form<HashMap<String, String>>;
+
+/// POST /api/saas-admin/plans/update — form-based price update
+async fn update_plan_form(State(state): State<SharedState>, Form(form): FormData) -> Response {
+    let tier = form.get("tier").map(String::as_str).unwrap_or("");
+    let price = form
+        .get("priceMonthly")
+        .and_then(|v| v.parse::<f64>().ok());
+
+    if !valid_tier(tier) {
+        return error_response(StatusCode::BAD_REQUEST, "Invalid tier");
+    }
+    let dollars = match price {
+        Some(d) if d >= 0.0 && d.is_finite() => d,
+        _ => return error_response(StatusCode::BAD_REQUEST, "Invalid price"),
+    };
+    let cents = (dollars * 100.0).round() as i64;
+
+    match state.db.update_plan(tier, Some(cents), None, None, None) {
+        Ok(_) => {
+            // TS parity: the audit INSERT runs after the UPDATE; if it
+            // fails (e.g. FK violation), the whole request is a 500.
+            match state.db.audit_standalone(
+                "plan_price_changed",
+                &json!({ "tier": tier, "priceCents": cents }),
+            ) {
+                Ok(()) => Redirect::to("/saas-admin/plans?updated=true").into_response(),
+                Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+            }
+        }
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// POST /api/saas-admin/schools/{id}/change-plan
+async fn change_plan_form(
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+    Form(form): FormData,
+) -> Response {
+    let plan = form.get("plan").map(String::as_str).unwrap_or("");
+    if !valid_tier(plan) {
+        return error_response(StatusCode::BAD_REQUEST, "Invalid plan");
+    }
+    match state.db.change_plan(&id, plan) {
+        Ok(()) => Redirect::to(&format!("/saas-admin/schools/{id}?changed=plan")).into_response(),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// POST /api/saas-admin/schools/{id}/suspend
+async fn suspend_form(State(state): State<SharedState>, Path(id): Path<String>) -> Response {
+    match state.db.set_tenant_status(&id, "suspended", "tenant_suspended") {
+        Ok(_) => Redirect::to(&format!("/saas-admin/schools/{id}?suspended=true")).into_response(),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// POST /api/saas-admin/schools/{id}/reactivate
+async fn reactivate_form(State(state): State<SharedState>, Path(id): Path<String>) -> Response {
+    match state.db.set_tenant_status(&id, "active", "tenant_reactivated") {
+        Ok(_) => Redirect::to(&format!("/saas-admin/schools/{id}?reactivated=true")).into_response(),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+/// POST /api/saas-admin/schools/{id}/extend-trial
+async fn extend_trial_form(
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+    Form(form): FormData,
+) -> Response {
+    // TS: parseInt(formData.get("days")) || 7
+    let days: i64 = form
+        .get("days")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(7);
+
+    match state.db.extend_trial(&id, days) {
+        Ok(_iso) => Redirect::to(&format!("/saas-admin/schools/{id}?extended={days}")).into_response(),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Router assembly
+// ═══════════════════════════════════════════════════════════════
+
+pub fn router(state: SharedState) -> Router {
+    Router::new()
+        .route("/api/state", get(get_state).post(post_state).delete(delete_state))
+        .route("/api/state/health", get(health))
+        .route("/api/plans", get(public_plans))
+        .route("/api/saas-admin/plans", get(admin_plans).patch(patch_plan))
+        .route("/api/saas-admin/plans/update", post(update_plan_form))
+        .route("/api/saas-admin/schools/{id}/change-plan", post(change_plan_form))
+        .route("/api/saas-admin/schools/{id}/suspend", post(suspend_form))
+        .route("/api/saas-admin/schools/{id}/reactivate", post(reactivate_form))
+        .route("/api/saas-admin/schools/{id}/extend-trial", post(extend_trial_form))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}

@@ -1,5 +1,6 @@
 // Global app store using Zustand
 import { create } from "zustand";
+import { apiFetch } from "./api-client";
 import {
   STUDENTS, TEACHERS, STAFF, FEE_COLLECTIONS, ACTIVITIES,
   type Student, type Teacher, type Staff, type FeeCollection, type Activity, type Role,
@@ -527,7 +528,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         feeStructure: state.feeStructure,
         enabledModules: state.enabledModules,
       };
-      const res = await fetch("/api/state", {
+      const res = await apiFetch("/api/state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ state: stateToSave }),
@@ -559,7 +560,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     isInitialLoadComplete = false;
     set({ syncStatus: "syncing" });
     try {
-      const res = await fetch("/api/state", { method: "GET" });
+      const res = await apiFetch("/api/state", { method: "GET" });
       const data = await res.json();
       if (data.success && data.state) {
         const s = data.state;
@@ -827,7 +828,7 @@ useAppStore.subscribe((state) => {
         feeStructure: state.feeStructure,
         enabledModules: state.enabledModules,
       };
-      const res = await fetch("/api/state", {
+      const res = await apiFetch("/api/state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ state: stateToSave }),

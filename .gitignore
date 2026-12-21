@@ -60,3 +60,8 @@ school.db-wal
 *.db-shm
 *.db-wal
 school-data.json
+# ── Tauri / Rust backend ──
+src-tauri/target/
+src-tauri/gen/
+.tauri-export-backup/
+out/

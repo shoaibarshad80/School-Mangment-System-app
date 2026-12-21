@@ -33,6 +33,7 @@ import { useAppStore, type ModuleKey, ALWAYS_ON_MODULES } from "@/lib/sms-store"
 import { useToast } from "@/hooks/use-toast";
 import { exportFeeStructureCSV } from "@/lib/pdf-service";
 import { cn } from "@/lib/utils";
+import { apiFetch } from "@/lib/api-client";
 
 const USERS: { id: number; name: string; username: string; role: string; email: string; status: string; lastLogin: string }[] = [];
 
@@ -939,7 +940,7 @@ export function SettingsModule() {
                 <Button variant="outline" className="h-16 flex-col" onClick={async () => {
                   // Download a JSON backup of all data from SQLite
                   try {
-                    const res = await fetch("/api/state");
+                    const res = await apiFetch("/api/state");
                     const data = await res.json();
                     if (data.success) {
                       const blob = new Blob([JSON.stringify(data.state, null, 2)], { type: "application/json" });
@@ -988,7 +989,7 @@ export function SettingsModule() {
                     });
                     // Clear SQLite database
                     try {
-                      await fetch("/api/state", { method: "DELETE" });
+                      await apiFetch("/api/state", { method: "DELETE" });
                     } catch {}
                     toast({ title: "Data Reset ✓", description: "All data cleared from localStorage + SQLite. Reloading...", variant: "destructive" });
                     setTimeout(() => window.location.reload(), 1500);

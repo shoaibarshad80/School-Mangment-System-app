@@ -1,0 +1,45 @@
+# ═══════════════════════════════════════════════════════════════
+# EduDesk SMS — Rust backend (Tauri 2)
+#
+# Two build modes:
+#   default (desktop)  → Tauri window + embedded Rust API server
+#   --no-default-features → headless Rust API server only (no GUI).
+#       Used for: server deployments, CI testing, and `cargo check`
+#       on machines without GUI libs.
+#
+# The API server (api.rs) mirrors the Next.js route handlers 1:1,
+# backed by rusqlite (bundled SQLite — no system dependency).
+# ═══════════════════════════════════════════════════════════════
+
+[package]
+name = "edudesk-sms"
+version = "0.2.0"
+description = "EduDesk SMS — School Management System (Tauri desktop + Rust backend)"
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# ── Core (always present — the Rust backend itself) ──
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+# ── Desktop shell (optional — only for the Tauri GUI build) ──
+tauri = { version = "2", features = [], optional = true }
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
