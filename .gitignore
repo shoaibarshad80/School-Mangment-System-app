@@ -65,3 +65,6 @@ src-tauri/target/
 src-tauri/gen/
 .tauri-export-backup/
 out/
+
+# zcode site deploy stage
+.zcode-site/
