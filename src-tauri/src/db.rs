@@ -346,9 +346,11 @@ impl Db {
                    CASE tier WHEN 'trial' THEN 1 WHEN 'pro' THEN 2 WHEN 'enterprise' THEN 3 ELSE 9 END",
             )
             .map_err(|e| e.to_string())?;
-        let mut rows = stmt
+        let rows = stmt
             .query_map([], |row| {
                 let mut plan = Self::row_to_plan(row)?;
+                // TS returns `updatedAt: row.updated_at` — the RAW SQLite
+                // text ("YYYY-MM-DD HH:MM:SS"), NOT an ISO conversion.
                 if let Some(obj) = plan.as_object_mut() {
                     obj.insert(
                         "updatedAt".to_string(),
@@ -360,16 +362,6 @@ impl Db {
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        // Admin variant also parses updated_at into the same shape TS returns
-        for r in rows.iter_mut() {
-            if let Some(o) = r.as_object_mut() {
-                if let Some(Value::String(ts)) = o.get("updatedAt") {
-                    let iso = sqlite_ts_to_iso(ts)
-                        .unwrap_or_else(|| ts.clone());
-                    o.insert("updatedAt".to_string(), json!(iso));
-                }
-            }
-        }
         Ok(rows)
     }
 

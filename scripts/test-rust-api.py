@@ -143,6 +143,11 @@ print("── 8. GET /api/saas-admin/plans (admin)")
 s, h, raw = req("GET", "/api/saas-admin/plans"); d = jbody(raw)
 check("status 200", s == 200, s)
 check("plans include updatedAt", all("updatedAt" in p for p in d.get("plans", [])))
+# TS returns row.updated_at RAW — SQLite text "YYYY-MM-DD HH:MM:SS", no ISO conversion
+import re
+raw_ts = d.get("plans", [{}])[0].get("updatedAt", "")
+check("updatedAt raw SQLite format (TS parity)",
+      bool(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", raw_ts)), raw_ts)
 
 print("── 9. PATCH /api/saas-admin/plans (price update)")
 s, h, raw = req("PATCH", "/api/saas-admin/plans", {"tier": "pro", "priceMonthly": 5900})
