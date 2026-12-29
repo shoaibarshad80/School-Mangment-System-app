@@ -78,9 +78,15 @@ async fn get_state(State(state): State<SharedState>) -> Response {
 
 /// POST /api/state — save all state or one collection (mirrors route.ts POST)
 async fn post_state(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
-    // Single-collection save: { key: "students", value: [...] }
-    let key = body.get("key").and_then(|v| v.as_str()).map(String::from);
-    let has_value = body.get("value").map(|v| !v.is_null()).unwrap_or(false);
+    // TS: `body.key && body.value !== undefined` — a non-empty (truthy)
+    // key, and the value just has to BE PRESENT (an explicit null is a
+    // legal value and gets stored as JSON null).
+    let key = body
+        .get("key")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let has_value = body.get("value").is_some();
 
     if let (Some(key), true) = (key, has_value) {
         let value = body.get("value").unwrap();
@@ -88,9 +94,10 @@ async fn post_state(State(state): State<SharedState>, Json(body): Json<Value>) -
         return json_response(json!({ "success": ok, "key": key }));
     }
 
-    // Full state save: { state: { students: [...], ... } }
+    // Full state save: TS `body.state && typeof body.state === "object"`
+    // — objects AND arrays pass (typeof [] === "object").
     if let Some(s) = body.get("state") {
-        if s.is_object() {
+        if s.is_object() || s.is_array() {
             let ok = state.db.save_all_state(s);
             let stats = state.db.stats();
             return json_response(json!({

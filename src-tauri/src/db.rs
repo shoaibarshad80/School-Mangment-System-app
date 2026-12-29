@@ -179,10 +179,19 @@ impl Db {
 
     /// saveAllState(state) — atomic delete + insert transaction
     /// (same transactional semantics as the better-sqlite3 adapter).
+    /// TS accepts any object here (`typeof state === "object"`), which
+    /// includes arrays — Object.entries([a, b]) yields ["0", a], ["1", b].
     pub fn save_all_state(&self, state: &Value) -> bool {
-        let obj = match state.as_object() {
-            Some(o) => o.clone(),
-            None => return false,
+        let obj: Map<String, Value> = match state {
+            Value::Object(o) => o.clone(),
+            Value::Array(a) => {
+                let mut m = Map::new();
+                for (i, v) in a.iter().enumerate() {
+                    m.insert(i.to_string(), v.clone());
+                }
+                m
+            }
+            _ => return false,
         };
         let mut conn = self.conn.lock().unwrap();
         let tx = match conn.transaction() {
