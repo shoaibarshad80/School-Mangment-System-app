@@ -68,3 +68,8 @@ out/
 
 # zcode site deploy stage
 .zcode-site/
+
+# desktop build artifacts (rebuild with npm run desktop:build / tauri:build)
+dist-electron/
+*.AppImage
+*.nsis.7z
