@@ -24,7 +24,7 @@
 
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
     Form, Json, Router,
@@ -116,6 +116,26 @@ fn parse_js_float(s: &str) -> Option<f64> {
         }
     }
     t[..i].parse::<f64>().ok()
+}
+
+/// TS `isAdmin(req)` (saas-admin/plans/route.ts):
+///   token = x-admin-token header OR SAAS_ADMIN_TOKEN env;
+///   if SAAS_ADMIN_TOKEN is unset → open (dev mode).
+/// Mirrors the TS logic exactly, including its fallback quirk.
+fn is_admin(headers: &HeaderMap) -> bool {
+    let expected = std::env::var("SAAS_ADMIN_TOKEN").ok();
+    let expected = match expected {
+        Some(t) if !t.is_empty() => t,
+        _ => return true, // No token configured = open (dev mode)
+    };
+    let header_token = headers
+        .get("x-admin-token")
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    // TS: token = header || env  → absent header falls back to the env
+    // value, which then equals `expected`. Only a WRONG header rejects.
+    let token = header_token.unwrap_or_else(|| expected.clone());
+    token == expected
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -237,7 +257,10 @@ async fn public_plans(State(state): State<SharedState>) -> Response {
 // /api/saas-admin/plans — list + PATCH
 // ═══════════════════════════════════════════════════════════════
 
-async fn admin_plans(State(state): State<SharedState>) -> Response {
+async fn admin_plans(State(state): State<SharedState>, headers: HeaderMap) -> Response {
+    if !is_admin(&headers) {
+        return error_response(StatusCode::UNAUTHORIZED, "Unauthorized");
+    }
     match state.db.list_plans_admin() {
         Ok(plans) => json_response(json!({ "success": true, "plans": plans })),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
@@ -246,7 +269,15 @@ async fn admin_plans(State(state): State<SharedState>) -> Response {
 
 /// PATCH /api/saas-admin/plans
 /// Body: { tier, priceMonthly?, maxStudents?, maxUsers?, trialDays? }
-async fn patch_plan(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
+async fn patch_plan(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !is_admin(&headers) {
+        return error_response(StatusCode::UNAUTHORIZED, "Unauthorized");
+    }
+
     let tier = body.get("tier").and_then(|v| v.as_str()).unwrap_or("");
     if !valid_tier(tier) {
         return error_response(
