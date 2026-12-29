@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::plans;
 
@@ -80,6 +80,11 @@ impl Db {
         conn.pragma_update(None, "journal_mode", "WAL").ok();
         conn.pragma_update(None, "foreign_keys", "ON").ok();
         conn.pragma_update(None, "synchronous", "NORMAL").ok();
+        // better-sqlite3 defaults to a 5000 ms busy handler; rusqlite
+        // defaults to 0 (fails instantly on lock). Match better-sqlite3
+        // so concurrent access (Next dev server + desktop API on the
+        // same dev DB) waits instead of erroring.
+        conn.busy_timeout(Duration::from_millis(5000)).ok();
 
         // Same DDL, idempotent (CREATE TABLE IF NOT EXISTS)
         conn.execute_batch(SCHEMA_SQL)
