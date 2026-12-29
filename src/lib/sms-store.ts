@@ -40,7 +40,7 @@ export type ModuleKey =
   | "reports" | "analytics" | "users" | "settings" | "ledger"
   | "exam" | "library" | "transport" | "hostel" | "inventory" | "events"
   | "discipline" | "alumni" | "parent" | "sms" | "leave" | "concession" | "ai"
-  | "admissions" | "notices";
+  | "admissions" | "notices" | "website";
 
 export interface SchoolInfo {
   name: string;
@@ -292,7 +292,7 @@ const DEFAULT_ENABLED_MODULES: Record<ModuleKey, boolean> = {
   ledger: true, exam: true, library: true, transport: true,
   hostel: true, inventory: true, events: true, discipline: true,
   alumni: true, parent: true, sms: true, leave: true, concession: true, ai: true,
-  admissions: true, notices: true,
+  admissions: true, notices: true, website: true,
 };
 
 // saveEnabledModules and saveFeeStructure are still needed (called by store actions)

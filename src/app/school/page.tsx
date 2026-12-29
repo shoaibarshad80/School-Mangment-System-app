@@ -23,6 +23,7 @@ import { DisciplineModule, AlumniModule, ParentModule } from "@/components/sms/m
 import { LeaveModule, ConcessionModule } from "@/components/sms/modules/LeaveConcession";
 import { AIAssistantModule } from "@/components/sms/modules/AIAssistant";
 import { AdmissionsModule, NoticesModule } from "@/components/sms/modules/AdmissionsNotices";
+import { WebsiteModule } from "@/components/sms/modules/WebsiteModule";
 import { Settings, Power } from "lucide-react";
 
 export default function SchoolApp() {
@@ -154,6 +155,7 @@ export default function SchoolApp() {
       case "ai": return <AIAssistantModule />;
       case "admissions": return <AdmissionsModule />;
       case "notices": return <NoticesModule />;
+      case "website": return <WebsiteModule />;
       default: return <DashboardModule />;
     }
   };
