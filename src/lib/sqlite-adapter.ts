@@ -608,6 +608,7 @@ export function saveScopedState(tenantId: string | null | undefined, state: Reco
       }
     });
     tx(Object.entries(state));
+    healDemoPack(db, tenantId);
     return true;
   } catch (e) {
     console.error("[SQLite] saveScopedState() failed:", e);
@@ -621,11 +622,25 @@ export function clearScopedState(tenantId: string | null | undefined): boolean {
     const db = getDb();
     const { sql, params } = tenantScope(tenantId);
     db.prepare(`DELETE FROM app_state WHERE ${sql}`).run(...params);
+    healDemoPack(db, tenantId);
     return true;
   } catch (e) {
     console.error("[SQLite] clearScopedState() failed:", e);
     return false;
   }
+}
+
+/**
+ * The demo school (t_default) is the product's showcase: a browser tab
+ * left open from an older session can full-sync its stale localStorage
+ * and wipe the seeded demo students/teachers/fees within seconds of a
+ * fresh boot. The demo pack is idempotent and append-only (fixed IDs),
+ * so simply re-running it after any full-state write on the demo tenant
+ * keeps every panel demo-able. Real tenants are never touched.
+ */
+function healDemoPack(db: Database.Database, tenantId: string | null | undefined): void {
+  if (tenantId && tenantId !== "t_default") return;
+  seedDemoSchool(db);
 }
 
 /** DB stats computed over one tenant's keys only. */
