@@ -15,16 +15,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/sqlite-adapter";
+import { requireSaasAdmin } from "@/lib/auth";
 import { PLAN_DEFINITIONS, type PlanTier, formatPrice } from "@/lib/plans";
 
 export const dynamic = "force-dynamic";
 
-// ─── Simple admin-token auth (replace with NextAuth in Commit 2) ───
-function isAdmin(req: NextRequest): boolean {
-  const token = req.headers.get("x-admin-token") || process.env.SAAS_ADMIN_TOKEN;
-  const expected = process.env.SAAS_ADMIN_TOKEN;
-  if (!expected) return true; // No token configured = open (dev mode)
-  return token === expected;
+// ─── Session-based auth: only the SaaS owner may edit plans ───
+async function isAdmin(_req: NextRequest): Promise<boolean> {
+  return Boolean(await requireSaasAdmin());
 }
 
 // GET — list all plans with current DB-overridden prices

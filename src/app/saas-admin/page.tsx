@@ -1,181 +1,165 @@
 // ═══════════════════════════════════════════════════════════════
-// SaaS Admin Dashboard — overview of all schools, revenue, trials
+// Super Admin Dashboard — real platform numbers at a glance
 // ═══════════════════════════════════════════════════════════════
 
+import Link from "next/link";
 import { getDb } from "@/lib/sqlite-adapter";
 import { formatPrice } from "@/lib/plans";
-import Link from "next/link";
+import { loadTenantCollection } from "@/lib/tenant";
+import {
+  School, Users, Wallet, ClipboardList, ShieldCheck, ArrowRight, TrendingUp, Clock,
+} from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-export default function SaasDashboardPage() {
-  let kpis = { totalSchools: 0, active: 0, trials: 0, expired: 0, suspended: 0, mrr: 0 };
+function StatCard({ icon: Icon, label, value, sub, tone }: { icon: any; label: string; value: string; sub?: string; tone: string }) {
+  return (
+    <div className="bg-card rounded-2xl border border-border/40 p-5">
+      <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${tone}`}>
+        <Icon className="w-4.5 h-4.5" />
+      </div>
+      <p className="mt-3.5 text-2xl font-bold tracking-tight">{value}</p>
+      <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+      {sub && <p className="text-[10px] text-muted-foreground/70 mt-1">{sub}</p>}
+    </div>
+  );
+}
+
+export default function SaasDashboard() {
+  let stats = { schools: 0, active: 0, suspended: 0, trials: 0, expired: 0, mrr: 0, students: 0, apps: 0, newApps: 0, accounts: 0 };
+  let recentApplications: any[] = [];
   let recentSchools: any[] = [];
-  let planBreakdown: any[] = [];
 
   try {
     const db = getDb();
+    const tenants = db.prepare(`SELECT id, name, slug, status, created_at FROM tenants WHERE status != 'deleted' ORDER BY created_at DESC`).all() as any[];
+    stats.schools = tenants.length;
+    stats.active = tenants.filter(t => t.status === "active").length;
+    stats.suspended = tenants.filter(t => t.status === "suspended").length;
 
-    // KPI counts
-    const total = db.prepare("SELECT COUNT(*) as c FROM tenants WHERE status != 'deleted'").get() as any;
-    const active = db.prepare("SELECT COUNT(*) as c FROM tenants WHERE status = 'active'").get() as any;
-    const trials = db.prepare("SELECT COUNT(*) as c FROM subscriptions WHERE status = 'trial'").get() as any;
-    const expired = db.prepare("SELECT COUNT(*) as c FROM subscriptions WHERE status = 'trial_expired'").get() as any;
-    const suspended = db.prepare("SELECT COUNT(*) as c FROM tenants WHERE status = 'suspended'").get() as any;
-    const mrr = db.prepare(`
-      SELECT COALESCE(SUM(p.price_monthly), 0) as mrr
-      FROM subscriptions s
-      JOIN plans p ON s.plan_tier = p.tier
-      WHERE s.status = 'active'
-        AND s.tenant_id IN (SELECT id FROM tenants WHERE status = 'active')
+    const subRow = db.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM subscriptions WHERE status = 'trial') AS trials,
+        (SELECT COUNT(*) FROM subscriptions WHERE status = 'trial_expired') AS expired,
+        (SELECT COALESCE(SUM(p.price_monthly),0) FROM subscriptions s JOIN plans p ON p.tier = s.plan_tier
+           JOIN tenants t ON t.id = s.tenant_id WHERE s.status = 'active' AND t.status = 'active') AS mrr
     `).get() as any;
-    kpis = {
-      totalSchools: total?.c || 0,
-      active: active?.c || 0,
-      trials: trials?.c || 0,
-      expired: expired?.c || 0,
-      suspended: suspended?.c || 0,
-      mrr: mrr?.mrr || 0,
-    };
+    stats.trials = subRow?.trials || 0;
+    stats.expired = subRow?.expired || 0;
+    stats.mrr = subRow?.mrr || 0;
 
-    // Recent schools (last 5)
-    recentSchools = db.prepare(`
-      SELECT t.id, t.name, t.slug, t.status,
-             s.plan_tier, s.status as sub_status, s.trial_ends_at,
-             p.name as plan_name, p.price_monthly
-      FROM tenants t
-      LEFT JOIN subscriptions s ON s.tenant_id = t.id
-      LEFT JOIN plans p ON s.plan_tier = p.tier
-      WHERE t.status != 'deleted'
-      ORDER BY t.created_at DESC LIMIT 5
+    const appRow = db.prepare(`
+      SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'new' THEN 1 ELSE 0 END) AS fresh
+      FROM admission_applications`).get() as any;
+    stats.apps = appRow?.total || 0;
+    stats.newApps = appRow?.fresh || 0;
+
+    stats.accounts = (db.prepare(`SELECT COUNT(*) c FROM users WHERE role IN ('teacher','student','parent')`).get() as any)?.c || 0;
+
+    // Students across all tenants (portal + admin data lives in app_state)
+    for (const t of tenants) {
+      const list = loadTenantCollection<any[]>(t.id, "students", []);
+      stats.students += Array.isArray(list) ? list.filter(s => s?.status !== "Left").length : 0;
+    }
+
+    recentApplications = db.prepare(`
+      SELECT a.id, a.student_name, a.class_applied, a.status, a.created_at, t.name AS school_name
+      FROM admission_applications a JOIN tenants t ON t.id = a.tenant_id
+      ORDER BY a.created_at DESC LIMIT 6
     `).all();
 
-    // Plan breakdown
-    planBreakdown = db.prepare(`
-      SELECT s.plan_tier, p.name as plan_name, p.price_monthly,
-             COUNT(*) as count,
-             SUM(CASE WHEN s.status = 'trial' THEN 1 ELSE 0 END) as trials,
-             SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) as active,
-             SUM(CASE WHEN s.status = 'trial_expired' THEN 1 ELSE 0 END) as expired
-      FROM subscriptions s
-      JOIN plans p ON s.plan_tier = p.tier
-      GROUP BY s.plan_tier
-      ORDER BY CASE s.plan_tier WHEN 'trial' THEN 1 WHEN 'pro' THEN 2 WHEN 'enterprise' THEN 3 ELSE 9 END
-    `).all();
-  } catch (e) {
-    // DB not ready yet
-  }
+    recentSchools = tenants.slice(0, 5);
+  } catch {}
 
   return (
-    <div className="space-y-5">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <StatCard label="Total Schools" value={kpis.totalSchools} />
-        <StatCard label="Active" value={kpis.active} color="text-emerald-600" />
-        <StatCard label="On Trial" value={kpis.trials} color="text-yellow-600" />
-        <StatCard label="Expired" value={kpis.expired} color="text-red-600" />
-        <StatCard label="Suspended" value={kpis.suspended} color="text-orange-600" />
-        <StatCard label="MRR" value={`$${(kpis.mrr / 100).toFixed(0)}`} color="text-emerald-600" />
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-lg font-bold tracking-tight">Platform overview</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">Everything happening across your schools, live.</p>
+        </div>
+        <Link href="/saas-admin/schools" className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1">
+          Manage schools <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
-      {/* Recent Schools */}
-      <div className="bg-card rounded-xl shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-border/40">
-          <h3 className="text-sm font-semibold">Recent Schools</h3>
-          <Link href="/saas-admin/schools" className="text-xs text-primary hover:underline">View all →</Link>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border/40 text-[10px] uppercase text-muted-foreground">
-                <th className="text-left px-5 py-2 font-medium">School</th>
-                <th className="text-left px-3 py-2 font-medium">Plan</th>
-                <th className="text-left px-3 py-2 font-medium">Status</th>
-                <th className="text-right px-5 py-2 font-medium">Price</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentSchools.map((s: any) => (
-                <tr key={s.id} className="border-b border-border/20 hover:bg-muted/30 transition-colors">
-                  <td className="px-5 py-2.5">
-                    <Link href={`/saas-admin/schools/${s.id}`} className="font-medium text-foreground hover:text-primary">
-                      {s.name}
-                    </Link>
-                    <p className="text-[10px] text-muted-foreground">{s.slug}</p>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <span className="text-xs font-medium">{s.plan_name || "—"}</span>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <StatusBadge status={s.status} subStatus={s.sub_status} />
-                  </td>
-                  <td className="px-5 py-2.5 text-right text-xs font-semibold tabular-nums">
-                    {s.price_monthly ? formatPrice(s.price_monthly) : "—"}
-                  </td>
-                </tr>
-              ))}
-              {recentSchools.length === 0 && (
-                <tr><td colSpan={4} className="text-center py-8 text-xs text-muted-foreground">No schools yet</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+      {/* KPI cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard icon={Wallet} label="Monthly recurring revenue" value={formatPrice(stats.mrr)} sub={`${stats.active} paying schools`} tone="bg-emerald-500/10 text-emerald-600" />
+        <StatCard icon={School} label="Schools on platform" value={String(stats.schools)} sub={`${stats.trials} on trial · ${stats.suspended} suspended`} tone="bg-primary/10 text-primary" />
+        <StatCard icon={Users} label="Students managed" value={stats.students.toLocaleString()} sub={`${stats.accounts} portal accounts`} tone="bg-sky-500/10 text-sky-600" />
+        <StatCard icon={ClipboardList} label="Admission applications" value={String(stats.apps)} sub={`${stats.newApps} awaiting review`} tone="bg-amber-500/10 text-amber-600" />
       </div>
 
-      {/* Plan Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {planBreakdown.map((p: any) => (
-          <div key={p.plan_tier} className="bg-card rounded-xl shadow-sm p-4">
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-sm font-semibold">{p.plan_name}</h4>
-              <span className="text-xs font-bold text-muted-foreground">{formatPrice(p.price_monthly)}</span>
-            </div>
-            <div className="flex items-center gap-4 text-xs">
-              <div>
-                <p className="text-[10px] text-muted-foreground uppercase">Total</p>
-                <p className="font-bold text-lg">{p.count}</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-muted-foreground uppercase">Active</p>
-                <p className="font-bold text-emerald-600">{p.active}</p>
-              </div>
-              {p.plan_tier === "trial" && (
-                <>
-                  <div>
-                    <p className="text-[10px] text-muted-foreground uppercase">Trial</p>
-                    <p className="font-bold text-yellow-600">{p.trials}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-muted-foreground uppercase">Expired</p>
-                    <p className="font-bold text-red-600">{p.expired}</p>
-                  </div>
-                </>
-              )}
-            </div>
+      <div className="grid lg:grid-cols-2 gap-5">
+        {/* Recent applications */}
+        <section className="bg-card rounded-2xl border border-border/40 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border/40 flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Latest admission applications</h3>
+            <Link href="/saas-admin/applications" className="text-[11px] text-primary hover:underline font-medium">View all</Link>
           </div>
-        ))}
+          <div className="divide-y divide-border/30">
+            {recentApplications.map(a => (
+              <div key={a.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold truncate">{a.student_name} <span className="font-normal text-muted-foreground">· {a.class_applied}</span></p>
+                  <p className="text-[11px] text-muted-foreground truncate">{a.school_name} · {new Date(a.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
+                </div>
+                <span className={`text-[10px] font-bold uppercase rounded-full px-2.5 py-1 shrink-0 ${
+                  a.status === "new" ? "bg-amber-500/10 text-amber-600" :
+                  a.status === "accepted" ? "bg-emerald-500/10 text-emerald-600" :
+                  a.status === "rejected" ? "bg-red-500/10 text-red-600" : "bg-muted text-muted-foreground"
+                }`}>{a.status}</span>
+              </div>
+            ))}
+            {recentApplications.length === 0 && (
+              <div className="px-5 py-8 text-center text-xs text-muted-foreground">No applications yet — share your /apply link to start collecting admissions.</div>
+            )}
+          </div>
+        </section>
+
+        {/* Newest schools */}
+        <section className="bg-card rounded-2xl border border-border/40 overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border/40 flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Recently joined schools</h3>
+            <Link href="/saas-admin/schools" className="text-[11px] text-primary hover:underline font-medium">All schools</Link>
+          </div>
+          <div className="divide-y divide-border/30">
+            {recentSchools.map(s => (
+              <Link key={s.id} href={`/saas-admin/schools/${s.id}`} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold truncate">{s.name}</p>
+                  <p className="text-[11px] text-muted-foreground">{s.slug} · joined {new Date(s.created_at).toLocaleDateString("en-GB")}</p>
+                </div>
+                <span className={`text-[10px] font-bold uppercase rounded-full px-2.5 py-1 shrink-0 ${s.status === "active" ? "bg-emerald-500/10 text-emerald-600" : "bg-red-500/10 text-red-600"}`}>{s.status}</span>
+              </Link>
+            ))}
+            {recentSchools.length === 0 && (
+              <div className="px-5 py-8 text-center text-xs text-muted-foreground">No schools yet.</div>
+            )}
+          </div>
+        </section>
       </div>
+
+      {/* Quick actions */}
+      <section className="grid sm:grid-cols-3 gap-4">
+        {[
+          { href: "/saas-admin/applications", icon: ClipboardList, title: "Review applications", desc: `${stats.newApps} new` , tone: "text-amber-600 bg-amber-500/10" },
+          { href: "/saas-admin/plans", icon: TrendingUp, title: "Adjust pricing", desc: "live on the website", tone: "text-emerald-600 bg-emerald-500/10" },
+          { href: "/saas-admin/schools", icon: ShieldCheck, title: "Onboard a school", desc: "or manage accounts", tone: "text-primary bg-primary/10" },
+        ].map(q => (
+          <Link key={q.href} href={q.href} className="bg-card rounded-2xl border border-border/40 p-4 flex items-center gap-3.5 hover:border-primary/30 hover:shadow-md transition-all group">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${q.tone}`}>
+              <q.icon className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[13px] font-semibold group-hover:text-primary transition-colors">{q.title}</p>
+              <p className="text-[11px] text-muted-foreground">{q.desc}</p>
+            </div>
+            <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+          </Link>
+        ))}
+      </section>
     </div>
   );
-}
-
-function StatCard({ label, value, color = "text-foreground" }: { label: string; value: string | number; color?: string }) {
-  return (
-    <div className="bg-card rounded-xl shadow-sm p-3">
-      <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className={`text-xl font-bold tabular-nums mt-1 ${color}`}>{value}</p>
-    </div>
-  );
-}
-
-function StatusBadge({ status, subStatus }: { status: string; subStatus?: string }) {
-  const styles: Record<string, string> = {
-    active: "bg-emerald-500/10 text-emerald-600",
-    suspended: "bg-red-500/10 text-red-600",
-    trial: "bg-yellow-500/10 text-yellow-600",
-    trial_expired: "bg-red-500/10 text-red-600",
-    active_paid: "bg-emerald-500/10 text-emerald-600",
-  };
-  const label = subStatus === "trial" ? "Trial" : subStatus === "trial_expired" ? "Expired" : status === "active" ? "Active" : status === "suspended" ? "Suspended" : status;
-  return <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold capitalize ${styles[subStatus || ""] || styles[status] || "bg-muted text-muted-foreground"}`}>{label}</span>;
 }

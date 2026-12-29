@@ -84,6 +84,10 @@ function seedSaasBootstrap(db: Database.Database): void {
       VALUES (?, ?, ?, ?, ?, ?, 'active')
     `);
     seedUser.run('u_saas', null, 'admin@edudesk.com', hashPassword('edudesk123'), 'Shoaib Arshad', 'saas_admin');
+    // Mirror the owner into saas_admins so saas_audit_log FK (admin_id →
+    // saas_admins) stays valid for audit entries written via the session id.
+    db.prepare(`INSERT OR IGNORE INTO saas_admins (id, email, password_hash, name)
+      VALUES ('u_saas', 'admin@edudesk.com', ?, 'Shoaib Arshad')`).run(hashPassword('edudesk123'));
     seedUser.run('u_demo_admin', 't_default', 'principal@demo.edu', hashPassword('demo123'), 'Principal (Demo)', 'admin');
     seedUser.run('u_demo_teacher', 't_default', 'teacher@demo.edu', hashPassword('teacher123'), 'Teacher (Demo)', 'teacher');
     seedUser.run('u_demo_student', 't_default', 'student@demo.edu', hashPassword('student123'), 'Student (Demo)', 'student');

@@ -120,3 +120,17 @@ export function landingForRole(role: AuthRole): string {
     default: return "/portal"; // teacher | student | parent
   }
 }
+
+// ─── Route-handler guards ───
+// requireSaasAdmin: null unless the caller is the SaaS owner.
+// requireSchoolUser: null unless caller is admin/accountant of a tenant.
+
+export async function requireSaasAdmin(): Promise<SessionUser | null> {
+  const u = await getSessionUser();
+  return u && u.role === "saas_admin" ? u : null;
+}
+
+export async function requireSchoolUser(): Promise<SessionUser | null> {
+  const u = await getSessionUser();
+  return u && (u.role === "admin" || u.role === "accountant") && u.tenantId ? u : null;
+}

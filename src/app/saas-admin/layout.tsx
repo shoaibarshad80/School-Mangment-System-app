@@ -1,91 +1,79 @@
 // ═══════════════════════════════════════════════════════════════
-// SaaS Admin Layout — wraps all /saas-admin/* pages
-// This is YOUR control center, separate from the school app.
+// Super Admin Layout — the SaaS owner's control center.
+// SEPARATE from the school app: this is where YOU manage every
+// school, plan, price, application and portal account.
+// Server-side guard: only role=saas_admin gets past this layout.
 // ═══════════════════════════════════════════════════════════════
 
-import { getDb } from "@/lib/sqlite-adapter";
+import { redirect } from "next/navigation";
 import Link from "next/link";
+import { getSessionUser } from "@/lib/auth";
+import { SignOutButton } from "@/components/saas/SignOutButton";
+import {
+  LayoutDashboard, School, CreditCard, ClipboardList, ScrollText, ExternalLink,
+} from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-export default function SaasAdminLayout({ children }: { children: React.ReactNode }) {
-  let stats = { tenants: 0, active: 0, trials: 0, mrr: 0 };
-  try {
-    const db = getDb();
-    const tenants = db.prepare("SELECT COUNT(*) as c FROM tenants WHERE status != 'deleted'").get() as any;
-    const active = db.prepare("SELECT COUNT(*) as c FROM tenants WHERE status = 'active'").get() as any;
-    const trials = db.prepare("SELECT COUNT(*) as c FROM subscriptions WHERE status = 'trial'").get() as any;
-    const mrr = db.prepare(`
-      SELECT COALESCE(SUM(p.price_monthly), 0) as mrr
-      FROM subscriptions s
-      JOIN plans p ON s.plan_tier = p.tier
-      WHERE s.status IN ('active') AND s.tenant_id IN (
-        SELECT id FROM tenants WHERE status = 'active'
-      )
-    `).get() as any;
-    stats = {
-      tenants: tenants?.c || 0,
-      active: active?.c || 0,
-      trials: trials?.c || 0,
-      mrr: mrr?.mrr || 0,
-    };
-  } catch {}
+const NAV = [
+  { href: "/saas-admin", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/saas-admin/schools", label: "Schools", icon: School },
+  { href: "/saas-admin/applications", label: "Applications", icon: ClipboardList },
+  { href: "/saas-admin/plans", label: "Plans & Pricing", icon: CreditCard },
+  { href: "/saas-admin/audit", label: "Audit Log", icon: ScrollText },
+];
+
+export default async function SaasAdminLayout({ children }: { children: React.ReactNode }) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  if (user.role !== "saas_admin") redirect("/school");
 
   return (
     <div className="min-h-screen bg-muted/30 flex">
-      {/* Sidebar */}
-      <aside className="w-56 bg-[oklch(0.18_0.02_200)] text-white flex flex-col shrink-0">
+      {/* ─── Sidebar ─── */}
+      <aside className="w-60 bg-[oklch(0.17_0.02_250)] text-white flex flex-col shrink-0 fixed inset-y-0 left-0 z-40">
         <div className="px-4 py-4 border-b border-white/10">
-          <h1 className="font-bold text-sm">EduDesk SaaS</h1>
-          <p className="text-[10px] text-white/50 uppercase tracking-wider mt-0.5">Owner Panel</p>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-white/10 ring-1 ring-white/20 flex items-center justify-center">
+              <span className="text-sm font-bold text-emerald-300">ED</span>
+            </div>
+            <div>
+              <h1 className="font-bold text-sm leading-none">EduDesk Cloud</h1>
+              <p className="text-[10px] text-white/50 uppercase tracking-wider mt-1">Super Admin</p>
+            </div>
+          </div>
         </div>
-        <nav className="flex-1 px-2 py-3 space-y-1">
-          <Link href="/saas-admin" className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors">
-            📊 Dashboard
-          </Link>
-          <Link href="/saas-admin/schools" className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors">
-            🏫 Schools
-          </Link>
-          <Link href="/saas-admin/plans" className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors">
-            💳 Plans & Pricing
-          </Link>
-          <Link href="/saas-admin/audit" className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-white/70 hover:bg-white/10 hover:text-white transition-colors">
-            📋 Audit Log
-          </Link>
+
+        <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
+          {NAV.map(item => (
+            <Link key={item.href} href={item.href}
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium text-white/60 hover:bg-white/10 hover:text-white transition-colors">
+              <item.icon className="w-4 h-4" />
+              {item.label}
+            </Link>
+          ))}
+          <div className="pt-3 mt-3 border-t border-white/10">
+            <Link href="/" target="_blank"
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium text-white/60 hover:bg-white/10 hover:text-white transition-colors">
+              <ExternalLink className="w-4 h-4" />
+              Public website
+            </Link>
+          </div>
         </nav>
-        <div className="px-4 py-3 border-t border-white/10">
-          <div className="text-[10px] text-white/40 mb-1">Logged in as</div>
-          <div className="text-xs font-medium text-white/80">admin@edudesk.com</div>
-          <Link href="/" className="text-[10px] text-primary hover:underline mt-2 inline-block">← Back to app</Link>
+
+        <div className="px-4 py-3.5 border-t border-white/10">
+          <div className="text-[10px] text-white/40 mb-0.5">Signed in as</div>
+          <div className="text-xs font-semibold text-white/90 truncate">{user.name}</div>
+          <div className="text-[10px] text-white/40 truncate">{user.email}</div>
+          <div className="mt-2.5">
+            <SignOutButton />
+          </div>
         </div>
       </aside>
 
-      {/* Main content */}
-      <div className="flex-1 overflow-y-auto">
-        {/* Top bar */}
-        <header className="bg-card border-b border-border/40 px-6 py-3 flex items-center justify-between sticky top-0 z-10">
-          <div>
-            <h2 className="text-sm font-semibold">SaaS Owner Dashboard</h2>
-            <p className="text-[11px] text-muted-foreground">Manage all schools, plans, and billing</p>
-          </div>
-          <div className="flex items-center gap-4 text-xs">
-            <div className="text-right">
-              <p className="text-[10px] text-muted-foreground uppercase">MRR</p>
-              <p className="font-bold text-emerald-600">${(stats.mrr / 100).toFixed(0)}/mo</p>
-            </div>
-            <div className="text-right">
-              <p className="text-[10px] text-muted-foreground uppercase">Schools</p>
-              <p className="font-bold">{stats.tenants}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-[10px] text-muted-foreground uppercase">On Trial</p>
-              <p className="font-bold text-yellow-600">{stats.trials}</p>
-            </div>
-          </div>
-        </header>
-
-        {/* Page content */}
-        <main className="p-6">{children}</main>
+      {/* ─── Main ─── */}
+      <div className="flex-1 ml-60">
+        <main className="p-6 max-w-6xl">{children}</main>
       </div>
     </div>
   );
