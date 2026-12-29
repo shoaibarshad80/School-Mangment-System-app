@@ -318,7 +318,7 @@ async fn update_plan_form(State(state): State<SharedState>, Form(form): FormData
                 "plan_price_changed",
                 &json!({ "tier": tier, "priceCents": cents }),
             ) {
-                Ok(()) => Redirect::to("/saas-admin/plans?updated=true").into_response(),
+                Ok(()) => Redirect::temporary("/saas-admin/plans?updated=true").into_response(),
                 Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
             }
         }
@@ -337,7 +337,7 @@ async fn change_plan_form(
         return error_response(StatusCode::BAD_REQUEST, "Invalid plan");
     }
     match state.db.change_plan(&id, plan) {
-        Ok(()) => Redirect::to(&format!("/saas-admin/schools/{id}?changed=plan")).into_response(),
+        Ok(()) => Redirect::temporary(&format!("/saas-admin/schools/{id}?changed=plan")).into_response(),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
@@ -345,7 +345,7 @@ async fn change_plan_form(
 /// POST /api/saas-admin/schools/{id}/suspend
 async fn suspend_form(State(state): State<SharedState>, Path(id): Path<String>) -> Response {
     match state.db.set_tenant_status(&id, "suspended", "tenant_suspended") {
-        Ok(_) => Redirect::to(&format!("/saas-admin/schools/{id}?suspended=true")).into_response(),
+        Ok(_) => Redirect::temporary(&format!("/saas-admin/schools/{id}?suspended=true")).into_response(),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
@@ -353,7 +353,7 @@ async fn suspend_form(State(state): State<SharedState>, Path(id): Path<String>) 
 /// POST /api/saas-admin/schools/{id}/reactivate
 async fn reactivate_form(State(state): State<SharedState>, Path(id): Path<String>) -> Response {
     match state.db.set_tenant_status(&id, "active", "tenant_reactivated") {
-        Ok(_) => Redirect::to(&format!("/saas-admin/schools/{id}?reactivated=true")).into_response(),
+        Ok(_) => Redirect::temporary(&format!("/saas-admin/schools/{id}?reactivated=true")).into_response(),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
@@ -373,7 +373,7 @@ async fn extend_trial_form(
         .unwrap_or(7);
 
     match state.db.extend_trial(&id, days) {
-        Ok(_iso) => Redirect::to(&format!("/saas-admin/schools/{id}?extended={days}")).into_response(),
+        Ok(_iso) => Redirect::temporary(&format!("/saas-admin/schools/{id}?extended={days}")).into_response(),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }

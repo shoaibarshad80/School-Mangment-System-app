@@ -183,7 +183,7 @@ conn = sqlite3.connect("/tmp/rust-test/school-data.db")
 conn.execute("INSERT OR IGNORE INTO saas_admins (id, email, password_hash, name) VALUES ('saas-admin-001', 'owner@edudesk.app', 'x', 'SaaS Owner')")
 conn.commit(); conn.close()
 s, loc = raw_req("POST", "/api/saas-admin/plans/update", {"tier": "enterprise", "priceMonthly": "199.5"})
-check("redirect 303", s == 303, s)
+check("redirect 307 (NextResponse.redirect parity)", s == 307, s)
 check("Location /saas-admin/plans?updated=true", loc == "/saas-admin/plans?updated=true", loc)
 s, h, raw = req("GET", "/api/plans")
 ent = jbody(raw)["plans"][2]
@@ -197,26 +197,26 @@ conn.execute("INSERT OR IGNORE INTO tenants (id, name, slug) VALUES ('school-001
 conn.commit(); conn.close()
 
 s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/change-plan", {"plan": "pro"})
-check("change-plan redirect 303", s == 303, s)
+check("change-plan redirect 307", s == 307, s)
 check("Location ?changed=plan", loc == "/saas-admin/schools/school-001?changed=plan", loc)
 s, h, raw = req("POST", "/api/saas-admin/schools/school-001/change-plan", {"plan": "gold"}, form=True)
 check("invalid plan 400", s == 400, s)
 
 s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/suspend", None)
-check("suspend redirect 303", s == 303, s)
+check("suspend redirect 307", s == 307, s)
 check("Location ?suspended=true", loc == "/saas-admin/schools/school-001?suspended=true", loc)
 
 s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/reactivate", None)
-check("reactivate redirect 303", s == 303, s)
+check("reactivate redirect 307", s == 307, s)
 
 s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/extend-trial", {"days": "14"})
-check("extend-trial redirect 303", s == 303, s)
+check("extend-trial redirect 307", s == 307, s)
 check("Location ?extended=14", loc == "/saas-admin/schools/school-001?extended=14", loc)
 
 # TS: parseInt("0") || 7 → 0 is falsy in JS, so days=0 means SEVEN days
 s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/extend-trial", {"days": "0"})
 check("days=0 becomes 7 (JS falsy parity)",
-      s == 303 and loc == "/saas-admin/schools/school-001?extended=7", (s, loc))
+      s == 307 and loc == "/saas-admin/schools/school-001?extended=7", (s, loc))
 
 conn = sqlite3.connect("/tmp/rust-test/school-data.db")
 sub = conn.execute("SELECT plan_tier, status, trial_ends_at FROM subscriptions WHERE tenant_id='school-001'").fetchone()
