@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/sqlite-adapter";
 import { hashPassword } from "@/lib/password";
+import { seedStarterData } from "@/lib/saas-seed";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,7 @@ export async function POST(req: NextRequest) {
       `).run(`u_${id}`, id, email, hashPassword(password), adminName);
     });
     tx();
+    seedStarterData(id); // starter classes + subjects so day one is useful
 
     return NextResponse.json({
       success: true,

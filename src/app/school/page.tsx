@@ -45,8 +45,8 @@ export default function SchoolApp() {
 
   // ─── Sync the logged-in user's identity into the store ───
   // The AuthGuard already verified admin/accountant access; here we align
-  // the store's display role + name with the real session (desktop/Tauri
-  // skips this — it runs as a trusted local admin).
+  // the store's display role + name with the real session, and prefill the
+  // school branding from the tenant when the user hasn't set it yet.
   useEffect(() => {
     if (isTauri()) return;
     (async () => {
@@ -55,7 +55,11 @@ export default function SchoolApp() {
         const data = await res.json();
         if (data?.user) {
           const role = data.user.role === "accountant" ? "accountant" : "admin";
-          useAppStore.setState({ role, userName: data.user.name });
+          const patch: any = { role, userName: data.user.name };
+          useAppStore.setState(patch);
+          if (data.user.tenantName && !useAppStore.getState().school.name) {
+            useAppStore.getState().updateSchool({ name: data.user.tenantName });
+          }
         }
       } catch {}
     })();

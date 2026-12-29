@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/sqlite-adapter";
 import { requireSaasAdmin } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
+import { seedStarterData } from "@/lib/saas-seed";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,7 @@ export async function POST(req: NextRequest) {
         .run(`audit-${Date.now()}-${Math.floor(Math.random()*1e4)}`, admin.id, id, JSON.stringify({ name, adminEmail }));
     });
     tx();
+    seedStarterData(id); // starter classes + subjects so day one is useful
 
     return NextResponse.json({ success: true, tenantId: id, adminEmail, message: `${name} onboarded — admin can sign in as ${adminEmail}` });
   } catch (e: any) {

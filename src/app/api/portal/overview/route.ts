@@ -43,9 +43,10 @@ function studentPayload(tenantId: string, student: any) {
   const presentish = counts.Present + counts.Late + (counts["Half-Day"] || 0);
   const attendancePct = marked > 0 ? Math.round((presentish / marked) * 1000) / 10 : null;
 
-  const exams = loadTenantCollection<any[]>(tenantId, "moduleData", {})["exams"] || [];
+  const moduleData = loadTenantCollection<Record<string, any[]>>(tenantId, "moduleData", {});
+  const exams = moduleData["exams"] || [];
   const examName = (id: string) => exams.find((e: any) => e.id === id)?.name || id;
-  const marks = ((loadTenantCollection<any[]>(tenantId, "moduleData", {})["marks"] || []) as MarkEntry[])
+  const marks = ((moduleData["marks"] || []) as MarkEntry[])
     .filter(m => m.studentId === student.id)
     .map(m => ({ ...m, examName: examName(m.examId) }));
 
@@ -53,7 +54,7 @@ function studentPayload(tenantId: string, student: any) {
     .filter(f => f.studentId === student.id)
     .sort((a: any, b: any) => (a.date < b.date ? 1 : -1));
 
-  const assignments = ((loadTenantCollection<any[]>(tenantId, "moduleData", {})["assignments"] || []) as Assignment[])
+  const assignments = ((moduleData["assignments"] || []) as Assignment[])
     .filter(a => !a.class || a.class === `${student.class}` || a.class === `${student.class}-${student.section}`);
 
   return {

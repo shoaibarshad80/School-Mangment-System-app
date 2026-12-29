@@ -8,7 +8,10 @@ export const dynamic = "force-dynamic";
 
 export async function POST() {
   try {
-    const token = cookies().get(SESSION_COOKIE)?.value;
+    // Next 15+: cookies() is async — must be awaited or .get() throws
+    // (caught silently before, which left the session row alive in the DB).
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE)?.value;
     if (token) destroySession(token);
   } catch {}
   const res = NextResponse.json({ success: true });

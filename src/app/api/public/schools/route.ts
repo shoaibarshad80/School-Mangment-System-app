@@ -14,7 +14,9 @@ export async function GET() {
       try {
         const rows = loadTenantCollection<any[]>(t.id, "classes", []);
         classes = (Array.isArray(rows) ? rows : []).map(c => c?.name).filter(Boolean);
-      } catch {}
+      } catch (e) {
+        console.error(`[api/public/schools] classes load failed for ${t.id}:`, e);
+      }
       return { id: t.id, name: t.name, slug: t.slug, classes };
     });
     return NextResponse.json({ success: true, schools });

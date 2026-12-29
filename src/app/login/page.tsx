@@ -35,6 +35,9 @@ export default function LoginPage() {
   // Desktop build → no web login needed; go straight to the local app.
   useEffect(() => {
     if (isTauri()) window.location.href = "/school";
+    // Prefill email after signup hand-off (/login?email=…)
+    const pre = new URLSearchParams(window.location.search).get("email");
+    if (pre) setEmail(pre);
   }, []);
 
   const submit = async (e?: React.FormEvent, creds?: { email: string; password: string }) => {
