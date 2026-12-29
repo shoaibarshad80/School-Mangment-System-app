@@ -213,6 +213,11 @@ s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/extend-trial", {"da
 check("extend-trial redirect 303", s == 303, s)
 check("Location ?extended=14", loc == "/saas-admin/schools/school-001?extended=14", loc)
 
+# TS: parseInt("0") || 7 → 0 is falsy in JS, so days=0 means SEVEN days
+s, loc = raw_req("POST", "/api/saas-admin/schools/school-001/extend-trial", {"days": "0"})
+check("days=0 becomes 7 (JS falsy parity)",
+      s == 303 and loc == "/saas-admin/schools/school-001?extended=7", (s, loc))
+
 conn = sqlite3.connect("/tmp/rust-test/school-data.db")
 sub = conn.execute("SELECT plan_tier, status, trial_ends_at FROM subscriptions WHERE tenant_id='school-001'").fetchone()
 tenant = conn.execute("SELECT status FROM tenants WHERE id='school-001'").fetchone()

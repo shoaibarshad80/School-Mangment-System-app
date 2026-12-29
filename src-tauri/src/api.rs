@@ -56,6 +56,68 @@ fn valid_tier(tier: &str) -> bool {
     ["trial", "pro", "enterprise"].contains(&tier)
 }
 
+/// JS `parseInt(str)`: optional sign, then leading ASCII digits only.
+/// parseInt("3.7") → 3, parseInt("14") → 14, parseInt("abc") → NaN,
+/// parseInt(" 12abc") → 12, parseInt("-5") → -5.
+fn parse_js_int(s: &str) -> Option<i64> {
+    let t = s.trim_start();
+    let b = t.as_bytes();
+    let mut i = 0usize;
+    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+        i += 1;
+    }
+    let start = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return None; // no digits — NaN in JS
+    }
+    t[..i].parse::<i64>().ok()
+}
+
+/// JS `parseFloat(str)`: optional sign, digits with optional single '.'
+/// and optional exponent — the longest valid PREFIX (parseFloat stops at
+/// the first invalid char, unlike Rust's f64 parse).
+/// parseFloat("199.5") → 199.5, parseFloat("199.5abc") → 199.5.
+fn parse_js_float(s: &str) -> Option<f64> {
+    let t = s.trim_start();
+    let b = t.as_bytes();
+    let mut i = 0usize;
+    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+        i += 1;
+    }
+    let mut seen_digits = false;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+        seen_digits = true;
+    }
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+            seen_digits = true;
+        }
+    }
+    if !seen_digits {
+        return None;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        let mut j = i + 1;
+        if j < b.len() && (b[j] == b'+' || b[j] == b'-') {
+            j += 1;
+        }
+        let exp_start = j;
+        while j < b.len() && b[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j > exp_start {
+            i = j;
+        }
+    }
+    t[..i].parse::<f64>().ok()
+}
+
 // ═══════════════════════════════════════════════════════════════
 // /api/state — the Zustand state-sync endpoint
 // ═══════════════════════════════════════════════════════════════
@@ -235,9 +297,8 @@ type FormData = Form<HashMap<String, String>>;
 /// POST /api/saas-admin/plans/update — form-based price update
 async fn update_plan_form(State(state): State<SharedState>, Form(form): FormData) -> Response {
     let tier = form.get("tier").map(String::as_str).unwrap_or("");
-    let price = form
-        .get("priceMonthly")
-        .and_then(|v| v.parse::<f64>().ok());
+    // TS: parseFloat(formData.get("priceMonthly")) — prefix semantics.
+    let price = form.get("priceMonthly").and_then(|v| parse_js_float(v));
 
     if !valid_tier(tier) {
         return error_response(StatusCode::BAD_REQUEST, "Invalid tier");
@@ -303,10 +364,12 @@ async fn extend_trial_form(
     Path(id): Path<String>,
     Form(form): FormData,
 ) -> Response {
-    // TS: parseInt(formData.get("days")) || 7
+    // TS: parseInt(formData.get("days")) || 7 — prefix digits, NaN → 7,
+    // and 0 is falsy so it ALSO becomes 7 (negative days pass through).
     let days: i64 = form
         .get("days")
-        .and_then(|v| v.parse::<i64>().ok())
+        .and_then(|v| parse_js_int(v))
+        .filter(|d| *d != 0)
         .unwrap_or(7);
 
     match state.db.extend_trial(&id, days) {
