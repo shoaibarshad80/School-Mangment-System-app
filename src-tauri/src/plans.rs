@@ -16,22 +16,26 @@ pub struct PlanDefinition {
     pub tier: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    pub price_monthly: i64,
-    pub trial_days: i64,
+    // TS stores these as JS numbers (float64) — better-sqlite3 can bind
+    // REAL values, so the Rust mirror must be f64 to stay byte-compatible
+    // when a fractional value arrives via PATCH or PLAN_* env overrides.
+    pub price_monthly: f64,
+    pub trial_days: f64,
     pub modules: &'static [&'static str],
     pub multi_campus: bool,
     pub advanced_ai: bool,
     pub custom_branding: bool,
     pub data_export: bool,
-    pub max_students: i64,
-    pub max_users: i64,
+    pub max_students: f64,
+    pub max_users: f64,
 }
 
-/// Mirror of TS `envNum(key, fallback)`: reads an i64 >= 0 from env.
-fn env_num(key: &str, fallback: i64) -> i64 {
+/// Mirror of TS `envNum(key, fallback)`: `Number(v)` — finite and >= 0.
+/// (Accepts floats and exponent notation like "1e3", same as JS Number.)
+fn env_num(key: &str, fallback: f64) -> f64 {
     match std::env::var(key) {
-        Ok(v) if !v.is_empty() => match v.trim().parse::<i64>() {
-            Ok(n) if n >= 0 => n,
+        Ok(v) if !v.is_empty() => match v.trim().parse::<f64>() {
+            Ok(n) if n.is_finite() && n >= 0.0 => n,
             _ => fallback,
         },
         _ => fallback,
@@ -56,43 +60,43 @@ pub fn plan_definitions() -> Vec<PlanDefinition> {
             tier: "trial",
             name: "Free Trial",
             description: "30-day full access to core modules — no credit card required",
-            price_monthly: env_num("PLAN_TRIAL_PRICE_CENTS", 0),
-            trial_days: env_num("PLAN_TRIAL_DAYS", 30),
+            price_monthly: env_num("PLAN_TRIAL_PRICE_CENTS", 0.0),
+            trial_days: env_num("PLAN_TRIAL_DAYS", 30.0),
             modules: TRIAL_MODULES,
             multi_campus: false,
             advanced_ai: false,
             custom_branding: false,
             data_export: false,
-            max_students: env_num("PLAN_TRIAL_MAX_STUDENTS", 50),
-            max_users: env_num("PLAN_TRIAL_MAX_USERS", 1),
+            max_students: env_num("PLAN_TRIAL_MAX_STUDENTS", 50.0),
+            max_users: env_num("PLAN_TRIAL_MAX_USERS", 1.0),
         },
         PlanDefinition {
             tier: "pro",
             name: "Pro",
             description: "All modules unlocked — for a single campus school",
-            price_monthly: env_num("PLAN_PRO_PRICE_CENTS", 4900), // $49/mo default
-            trial_days: 0,
+            price_monthly: env_num("PLAN_PRO_PRICE_CENTS", 4900.0), // $49/mo default
+            trial_days: 0.0,
             modules: ALL_MODULES,
             multi_campus: false,
             advanced_ai: false,
             custom_branding: true,
             data_export: true,
-            max_students: env_num("PLAN_PRO_MAX_STUDENTS", 0), // 0 = unlimited
-            max_users: env_num("PLAN_PRO_MAX_USERS", 10),
+            max_students: env_num("PLAN_PRO_MAX_STUDENTS", 0.0), // 0 = unlimited
+            max_users: env_num("PLAN_PRO_MAX_USERS", 10.0),
         },
         PlanDefinition {
             tier: "enterprise",
             name: "Enterprise",
             description: "All modules + multi-campus + advanced AI — for school networks",
-            price_monthly: env_num("PLAN_ENTERPRISE_PRICE_CENTS", 14900), // $149/mo default
-            trial_days: 0,
+            price_monthly: env_num("PLAN_ENTERPRISE_PRICE_CENTS", 14900.0), // $149/mo default
+            trial_days: 0.0,
             modules: ALL_MODULES,
             multi_campus: true,
             advanced_ai: true,
             custom_branding: true,
             data_export: true,
-            max_students: env_num("PLAN_ENTERPRISE_MAX_STUDENTS", 0),
-            max_users: env_num("PLAN_ENTERPRISE_MAX_USERS", 50),
+            max_students: env_num("PLAN_ENTERPRISE_MAX_STUDENTS", 0.0),
+            max_users: env_num("PLAN_ENTERPRISE_MAX_USERS", 50.0),
         },
     ]
 }
@@ -101,13 +105,14 @@ pub fn plan_definitions() -> Vec<PlanDefinition> {
 ///   0     → "Free"
 ///   4900  → "$49/mo"
 ///   4950  → "$49.50/mo"
-pub fn format_price(cents: i64) -> String {
-    if cents == 0 {
+pub fn format_price(cents: f64) -> String {
+    if cents == 0.0 {
         return "Free".to_string();
     }
-    let dollars = cents as f64 / 100.0;
+    let dollars = cents / 100.0;
+    // TS: `$${dollars % 1 === 0 ? dollars : dollars.toFixed(2)}/mo`
     if dollars.fract() == 0.0 {
-        format!("${}/mo", dollars as i64)
+        format!("${:.0}/mo", dollars)
     } else {
         format!("${:.2}/mo", dollars)
     }

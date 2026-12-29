@@ -155,6 +155,13 @@ check("unknown tier rejected 400 (same as TS validation)",
       s == 400 and jbody(raw).get("error") == "Invalid tier. Must be 'trial', 'pro', or 'enterprise'", jbody(raw))
 s, h, raw = req("PATCH", "/api/saas-admin/plans", {"tier": "trial", "priceMonthly": 0})
 check("0 price accepted", s == 200, s)
+s, h, raw = req("PATCH", "/api/saas-admin/plans", {"tier": "pro", "priceMonthly": 5999.5})
+d = jbody(raw)
+check("float price accepted (TS number parity)",
+      s == 200 and d.get("plan", {}).get("priceMonthly") == 5999.5, d)
+s, h, raw = req("GET", "/api/plans")
+pro_f = jbody(raw)["plans"][1]
+check("float round-trips from SQLite REAL", pro_f.get("priceMonthly") == 5999.5, pro_f.get("priceMonthly"))
 
 print("── 11. POST /api/saas-admin/plans/update (form, no redirect-follow)")
 # Seed saas_admins FIRST — the audit FK requires it (same as the web app).

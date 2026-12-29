@@ -10,6 +10,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 use chrono::{NaiveDateTime, SecondsFormat, Utc};
+use rusqlite::types::Value as SqliteValue;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -268,6 +269,19 @@ impl Db {
     // plans operations (mirror /api/plans + /api/saas-admin/plans)
     // ─────────────────────────────────────────────────────────
 
+    /// Read a numeric SQLite column the way better-sqlite3 would return
+    /// it: INTEGER stays a JS integer, REAL becomes a JS float (JSON
+    /// number). Keeps PATCH-with-float → GET round-trips byte-compatible
+    /// with the Next.js handlers (SQLite stores REAL in an INTEGER
+    /// column when the value is not losslessly integral).
+    fn num_json(col: SqliteValue) -> Value {
+        match col {
+            SqliteValue::Integer(i) => json!(i),
+            SqliteValue::Real(f) => json!(f),
+            _ => json!(0),
+        }
+    }
+
     fn row_to_plan(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         let modules_raw: String = row.get("modules")?;
         let features_raw: String = row.get("features")?;
@@ -276,19 +290,20 @@ impl Db {
         let features: Value =
             serde_json::from_str(&features_raw).unwrap_or_else(|_| json!({}));
         let module_count = modules.as_array().map(|a| a.len()).unwrap_or(0);
-        let price: i64 = row.get("price_monthly")?;
+        let price = Self::num_json(row.get("price_monthly")?);
+        let price_f = price.as_f64().unwrap_or(0.0);
         Ok(json!({
             "tier": row.get::<_, String>("tier")?,
             "name": row.get::<_, String>("name")?,
             "description": row.get::<_, Option<String>>("description")?,
             "priceMonthly": price,
-            "priceDisplay": plans::format_price(price),
-            "trialDays": row.get::<_, i64>("trial_days")?,
+            "priceDisplay": plans::format_price(price_f),
+            "trialDays": Self::num_json(row.get("trial_days")?),
             "modules": modules,
             "moduleCount": module_count,
             "features": features,
-            "maxStudents": row.get::<_, i64>("max_students")?,
-            "maxUsers": row.get::<_, i64>("max_users")?,
+            "maxStudents": Self::num_json(row.get("max_students")?),
+            "maxUsers": Self::num_json(row.get("max_users")?),
         }))
     }
 
@@ -351,13 +366,15 @@ impl Db {
 
     /// PATCH /api/saas-admin/plans — dynamic SET based on provided fields.
     /// Returns Ok(Some(updated_plan_json)) | Ok(None) when tier not found.
+    /// Field values are f64 (JS numbers): TS binds any finite number and
+    /// SQLite stores REAL when the value is not losslessly integral.
     pub fn update_plan(
         &self,
         tier: &str,
-        price_monthly: Option<i64>,
-        max_students: Option<i64>,
-        max_users: Option<i64>,
-        trial_days: Option<i64>,
+        price_monthly: Option<f64>,
+        max_students: Option<f64>,
+        max_users: Option<f64>,
+        trial_days: Option<f64>,
     ) -> Result<Option<Value>, String> {
         let conn = self.conn.lock().unwrap();
         let updates: &mut Vec<String> = &mut Vec::new();
@@ -388,29 +405,22 @@ impl Db {
                  FROM plans WHERE tier = ?1",
                 [tier],
                 |row| {
-                    let price: i64 = row.get("price_monthly")?;
+                    let price = Self::num_json(row.get("price_monthly")?);
                     Ok(json!({
                         "tier": row.get::<_, String>("tier")?,
                         "name": row.get::<_, String>("name")?,
                         "priceMonthly": price,
-                        "priceDisplay": plans::format_price(price),
-                        "trialDays": row.get::<_, i64>("trial_days")?,
-                        "maxStudents": row.get::<_, i64>("max_students")?,
-                        "maxUsers": row.get::<_, i64>("max_users")?,
+                        "priceDisplay": plans::format_price(price.as_f64().unwrap_or(0.0)),
+                        "trialDays": Self::num_json(row.get("trial_days")?),
+                        "maxStudents": Self::num_json(row.get("max_students")?),
+                        "maxUsers": Self::num_json(row.get("max_users")?),
                         "updatedAt": row.get::<_, String>("updated_at")?,
                     }))
                 },
             )
             .map_err(|e| e.to_string())?;
 
-        // Normalize updatedAt to ISO like the TS handler
-        let mut out = updated;
-        if let Some(o) = out.as_object_mut() {
-            if let Some(Value::String(ts)) = o.get("updatedAt").cloned() {
-                o.insert("updatedAt".to_string(), json!(sqlite_ts_to_iso(&ts).unwrap_or(ts)));
-            }
-        }
-        Ok(Some(out))
+        Ok(Some(updated))
     }
 
     // ─────────────────────────────────────────────────────────

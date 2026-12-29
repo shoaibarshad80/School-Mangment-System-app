@@ -186,9 +186,13 @@ async fn patch_plan(State(state): State<SharedState>, Json(body): Json<Value>) -
         );
     }
 
-    // TS: typeof x === "number" && x >= 0
-    let num_field =
-        |name: &str| -> Option<i64> { body.get(name).and_then(|v| v.as_i64()).filter(|v| *v >= 0) };
+    // TS: typeof x === "number" && x >= 0 — JSON numbers arrive as
+    // f64 (ints AND floats both accepted, exactly like the TS handler).
+    let num_field = |name: &str| -> Option<f64> {
+        body.get(name)
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+    };
     let price_monthly = num_field("priceMonthly");
     let max_students = num_field("maxStudents");
     let max_users = num_field("maxUsers");
@@ -235,7 +239,8 @@ async fn update_plan_form(State(state): State<SharedState>, Form(form): FormData
         Some(d) if d >= 0.0 && d.is_finite() => d,
         _ => return error_response(StatusCode::BAD_REQUEST, "Invalid price"),
     };
-    let cents = (dollars * 100.0).round() as i64;
+    // TS: Math.round(priceDollars * 100) — JS numbers are float64
+    let cents = (dollars * 100.0).round();
 
     match state.db.update_plan(tier, Some(cents), None, None, None) {
         Ok(_) => {
