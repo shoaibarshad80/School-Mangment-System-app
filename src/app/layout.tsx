@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EduDesk — School Management System",
-  description: "Offline desktop application for school management: students, teachers, fees, salary, results, certificates, and analytics.",
-  keywords: ["School Management", "Desktop App", "Education", "Fees", "Salary", "Results"],
+  title: "EduDesk — School Management SaaS",
+  description: "Complete school management platform: premium admin panel, teacher/student/parent portals, online admissions, and a desktop app that works offline.",
+  keywords: ["School Management", "SaaS", "Education", "Admissions", "Portals", "Fees", "Results"],
   authors: [{ name: "EduDesk" }],
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
