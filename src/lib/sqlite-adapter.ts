@@ -28,6 +28,7 @@ import path from "path";
 import { PLAN_DEFINITIONS } from "./plans";
 import { hashPassword } from "./password";
 import { tenantPrefix, tenantScope } from "./tenant-keys";
+import { seedDemoSchool } from "./demo-seed";
 
 // ─── Database file location ───
 // Configurable via SQLITE_DB_PATH env var; defaults to ./school-data.db
@@ -304,6 +305,10 @@ export function getDb(): Database.Database {
     // Idempotent — INSERT OR IGNORE everywhere, so existing installs
     // keep their data and only missing rows get created.
     seedSaasBootstrap(db);
+    // ─── Demo data pack for the pre-installed demo school — fills the
+    // starter panels with linked students/teachers, attendance, marks,
+    // homework, fees and notices so every role has something real. ───
+    seedDemoSchool(db);
     db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', '3')`).run();
 
     connectionError = null;
