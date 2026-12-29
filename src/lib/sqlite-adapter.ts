@@ -26,6 +26,7 @@ import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
 import { PLAN_DEFINITIONS } from "./plans";
+import { hashPassword } from "./password";
 
 // ─── Database file location ───
 // Configurable via SQLITE_DB_PATH env var; defaults to ./school-data.db
@@ -46,6 +47,51 @@ if (!fs.existsSync(dbDir)) {
 // ─── Connection (single shared instance, sync API) ───
 let db: Database.Database | null = null;
 let connectionError: string | null = null;
+
+// ═══════════════════════════════════════════════════════════════
+// v3 SaaS bootstrap seed — default tenant + starter accounts.
+// Idempotent: every INSERT is OR IGNORE, safe to run on every boot.
+//
+// Starter accounts (documented on /login):
+//   SaaS owner    admin@edudesk.com    / edudesk123
+//   School admin  principal@demo.edu   / demo123
+//   Teacher       teacher@demo.edu     / teacher123
+//   Student       student@demo.edu     / student123
+//   Parent        parent@demo.edu      / parent123
+// ═══════════════════════════════════════════════════════════════
+function seedSaasBootstrap(db: Database.Database): void {
+  try {
+    const now = new Date();
+    const iso = now.toISOString();
+    const periodEnd = new Date(now.getTime() + 30 * 86400_000).toISOString();
+
+    // Default tenant — the pre-installed demo school. Its app_state keys
+    // are the legacy unprefixed ones (see tenantPrefix() in tenant.ts).
+    db.prepare(`
+      INSERT OR IGNORE INTO tenants (id, name, slug, status, max_users)
+      VALUES ('t_default', 'Demo Public School', 'demo-school', 'active', 50)
+    `).run();
+
+    // Active Pro subscription so every module is unlocked for the demo
+    db.prepare(`
+      INSERT OR IGNORE INTO subscriptions (id, tenant_id, plan_tier, status,
+        current_period_start, current_period_end)
+      VALUES ('sub_default', 't_default', 'pro', 'active', ?, ?)
+    `).run(iso, periodEnd);
+
+    const seedUser = db.prepare(`
+      INSERT OR IGNORE INTO users (id, tenant_id, email, password_hash, name, role, status)
+      VALUES (?, ?, ?, ?, ?, ?, 'active')
+    `);
+    seedUser.run('u_saas', null, 'admin@edudesk.com', hashPassword('edudesk123'), 'Shoaib Arshad', 'saas_admin');
+    seedUser.run('u_demo_admin', 't_default', 'principal@demo.edu', hashPassword('demo123'), 'Principal (Demo)', 'admin');
+    seedUser.run('u_demo_teacher', 't_default', 'teacher@demo.edu', hashPassword('teacher123'), 'Teacher (Demo)', 'teacher');
+    seedUser.run('u_demo_student', 't_default', 'student@demo.edu', hashPassword('student123'), 'Student (Demo)', 'student');
+    seedUser.run('u_demo_parent', 't_default', 'parent@demo.edu', hashPassword('parent123'), 'Parent (Demo)', 'parent');
+  } catch (e) {
+    console.error("[SQLite] seedSaasBootstrap failed:", e);
+  }
+}
 
 export function getDb(): Database.Database {
   if (db) return db;
@@ -120,20 +166,57 @@ export function getDb(): Database.Database {
       );
       CREATE INDEX IF NOT EXISTS idx_subscriptions_tenant ON subscriptions(tenant_id);
 
-      -- School users (admin/teacher/accountant per tenant)
-      CREATE TABLE IF NOT EXISTS users (
-        id           TEXT PRIMARY KEY NOT NULL,
-        tenant_id    TEXT NOT NULL REFERENCES tenants(id),
-        email        TEXT NOT NULL,
-        password_hash TEXT NOT NULL,
-        name         TEXT NOT NULL,
-        role         TEXT NOT NULL DEFAULT 'admin'
-                       CHECK (role IN ('admin','accountant','teacher')),
-        status       TEXT NOT NULL DEFAULT 'active',
-        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-        UNIQUE (tenant_id, email)
+      -- ═══════════════════════════════════════════════════════════
+      -- v3 AUTH TABLES — login for every role + portal links
+      -- (see docs/SUBSCRIPTION_ARCHITECTURE.md §3)
+      -- NOTE: the users table is NOT created here - it is created/migrated
+      -- separately below inside a locked transaction so hot-reload
+      -- double-inits can never race.
+      -- ═══════════════════════════════════════════════════════════
+
+      -- Login sessions (opaque token → user, httpOnly cookie)
+      CREATE TABLE IF NOT EXISTS sessions (
+        token       TEXT PRIMARY KEY NOT NULL,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at  TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
       );
-      CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+      -- Online admission applications (public form → school review)
+      CREATE TABLE IF NOT EXISTS admission_applications (
+        id             TEXT PRIMARY KEY NOT NULL,
+        tenant_id      TEXT NOT NULL REFERENCES tenants(id),
+        student_name   TEXT NOT NULL,
+        dob            TEXT,
+        gender         TEXT,
+        class_applied  TEXT NOT NULL,
+        guardian_name  TEXT NOT NULL,
+        guardian_phone TEXT NOT NULL,
+        guardian_email TEXT,
+        address        TEXT,
+        previous_school TEXT,
+        notes          TEXT,
+        status         TEXT NOT NULL DEFAULT 'new'
+                         CHECK (status IN ('new','reviewed','accepted','rejected')),
+        decided_by     TEXT,
+        decided_at     TEXT,
+        created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_applications_tenant ON admission_applications(tenant_id);
+
+      -- Notices (school admin → portal audiences)
+      CREATE TABLE IF NOT EXISTS notices (
+        id          TEXT PRIMARY KEY NOT NULL,
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        title       TEXT NOT NULL,
+        body        TEXT NOT NULL,
+        audience    TEXT NOT NULL DEFAULT 'all'
+                      CHECK (audience IN ('all','teachers','students','parents')),
+        created_by  TEXT,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_notices_tenant ON notices(tenant_id);
 
       -- SaaS admins (the SaaS owner — YOU — who manages all tenants)
       CREATE TABLE IF NOT EXISTS saas_admins (
@@ -177,10 +260,113 @@ export function getDb(): Database.Database {
       );
     }
 
+    // ─── v3 migration: create/upgrade the users table inside a locked
+    // transaction, so a hot-reload double-init (two module instances,
+    // two connections) can never race midway.
+    migrateUsersTable(db);
+
+    // ─── v3 SaaS seed: default tenant + starter accounts ───
+    // Idempotent — INSERT OR IGNORE everywhere, so existing installs
+    // keep their data and only missing rows get created.
+    seedSaasBootstrap(db);
+    db.prepare(`INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', '3')`).run();
+
     connectionError = null;
     return db;
   } catch (e: any) {
     connectionError = e?.code || e?.message || "unknown";
+    throw e;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// users table create/migrate — runs inside an IMMEDIATE transaction
+// (write-locked) so concurrent module instances can't race.
+//   • missing table      → create with the v3 shape
+//   • legacy shape       → rename, recreate, copy rows, drop legacy
+//   • current shape      → nothing to do
+// ═══════════════════════════════════════════════════════════════
+function migrateUsersTable(db: Database.Database): void {
+  const migrate = db.transaction(() => {
+    // ── Repair: if a previous rename rewrote the sessions FK to point
+    // at the (now dropped) users_legacy table, rebuild sessions cleanly.
+    // Sessions are just a login-token cache — safe to wipe.
+    try {
+      const sessSql = db.prepare(
+        `SELECT sql FROM sqlite_master WHERE type='table' AND name='sessions'`
+      ).get() as { sql: string } | undefined;
+      if (sessSql?.sql?.includes("users_legacy")) {
+        db.exec(`DROP TABLE sessions;`);
+      }
+    } catch {}
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        token       TEXT PRIMARY KEY NOT NULL,
+        user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at  TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+    `);
+
+    const cols = db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[];
+    if (cols.length > 0 && cols.some(c => c.name === "linked_id")) return; // current shape
+
+    // legacy_alter_table=ON stops SQLite from rewriting REFERENCES in
+    // other tables (sessions) during the rename below.
+    db.pragma("legacy_alter_table = ON");
+    try {
+      if (cols.length > 0) {
+        // Legacy shape (v2: roles admin/accountant/teacher only) — upgrade
+        db.exec(`
+          DROP INDEX IF EXISTS idx_users_tenant;
+          ALTER TABLE users RENAME TO users_legacy;
+          CREATE TABLE users (
+            id           TEXT PRIMARY KEY NOT NULL,
+            tenant_id    TEXT REFERENCES tenants(id),
+            email        TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            role         TEXT NOT NULL DEFAULT 'admin'
+                           CHECK (role IN ('saas_admin','admin','accountant','teacher','student','parent')),
+            status       TEXT NOT NULL DEFAULT 'active',
+            linked_id    TEXT,
+            linked_ids   TEXT,
+            created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (tenant_id, email)
+          );
+          INSERT OR IGNORE INTO users (id, tenant_id, email, password_hash, name, role, status, created_at)
+            SELECT id, tenant_id, email, password_hash, name, role, status, created_at FROM users_legacy;
+          DROP TABLE users_legacy;
+        `);
+      } else {
+        // Fresh install — create directly
+        db.exec(`
+          CREATE TABLE users (
+            id           TEXT PRIMARY KEY NOT NULL,
+            tenant_id    TEXT REFERENCES tenants(id),
+            email        TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            role         TEXT NOT NULL DEFAULT 'admin'
+                           CHECK (role IN ('saas_admin','admin','accountant','teacher','student','parent')),
+            status       TEXT NOT NULL DEFAULT 'active',
+            linked_id    TEXT,
+            linked_ids   TEXT,
+            created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (tenant_id, email)
+          );
+        `);
+      }
+      db.exec(`CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);`);
+    } finally {
+      db.pragma("legacy_alter_table = OFF");
+    }
+  });
+  try {
+    migrate.immediate(); // BEGIN IMMEDIATE — write lock held for the whole migration
+  } catch (e) {
+    console.error("[SQLite] migrateUsersTable failed:", e);
     throw e;
   }
 }
