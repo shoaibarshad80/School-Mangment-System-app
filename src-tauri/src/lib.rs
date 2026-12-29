@@ -121,7 +121,20 @@ pub fn desktop_run() {
                 .ok()
                 .map(|dir| dir.join("school-data.db"));
 
-            let db_path = resolve_db_path(prod_path);
+            // DEV builds: resolve to the PROJECT ROOT school-data.db so the
+            // desktop session shares the DB with `npm run dev` (browser
+            // mode), exactly as documented. The old cwd-relative default
+            // resolved to src-tauri/school-data.db (tauri dev runs with
+            // src-tauri as cwd), silently splitting the two data stores.
+            let dev_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("school-data.db");
+
+            let db_path = if cfg!(debug_assertions) {
+                resolve_db_path(Some(dev_path))
+            } else {
+                resolve_db_path(prod_path)
+            };
 
             println!(
                 "[Rust backend] starting API server on 127.0.0.1:{} (db: {})",
