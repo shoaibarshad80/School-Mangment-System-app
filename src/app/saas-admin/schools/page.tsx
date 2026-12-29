@@ -70,7 +70,17 @@ export default function SchoolsPage() {
                       <Link href={`/saas-admin/schools/${s.id}`} className="font-semibold text-[13px] text-foreground hover:text-primary transition-colors">
                         {s.name}
                       </Link>
-                      <p className="text-[10px] text-muted-foreground">{s.slug} · joined {new Date(s.created_at).toLocaleDateString("en-GB")}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {s.slug} · joined {new Date(s.created_at).toLocaleDateString("en-GB")}
+                        {s.status === "active" && (
+                          <>
+                            {" · "}
+                            <a href={`/site/${s.slug}`} target="_blank" rel="noreferrer" className="text-primary hover:underline font-medium">
+                              website ↗
+                            </a>
+                          </>
+                        )}
+                      </p>
                     </td>
                     <td className="px-3 py-3">
                       <span className="text-xs font-semibold">{s.plan_name || "—"}</span>

@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isTauri, apiFetch } from "@/lib/api-client";
-import { GraduationCap, Eye, EyeOff, Loader2, ShieldCheck, School, Users, ArrowRight } from "lucide-react";
+import { GraduationCap, Eye, EyeOff, Loader2, ShieldCheck, School, Users, ArrowRight, Globe } from "lucide-react";
 
 const DEMO_ACCOUNTS = [
   { label: "SaaS Owner", email: "admin@edudesk.com", password: "edudesk123", icon: ShieldCheck, tone: "text-violet-600 bg-violet-500/10" },
@@ -175,6 +175,13 @@ export default function LoginPage() {
                 </button>
               ))}
             </div>
+            <a
+              href="/site/demo-school"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              See the demo school&apos;s public website →
+            </a>
           </div>
 
           <div className="mt-8 pt-6 border-t border-border/60 flex items-center justify-between text-xs">

@@ -324,10 +324,25 @@ export default function LandingPage() {
               );
             })}
           </div>
-          {schools.length > 1 && (
-            <p className="mt-8 text-center text-xs text-muted-foreground">
-              Trusted by {schools.length} schools including {schools.slice(0, 3).map(s => s.name).join(", ")}
-            </p>
+          {schools.length > 0 && (
+            <div className="mt-8 text-center">
+              <p className="text-xs text-muted-foreground">
+                Every school gets its own public website + online admissions. See a live one:
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                {schools.slice(0, 4).map(s => (
+                  <Link
+                    key={s.id}
+                    href={`/site/${s.slug}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold rounded-full border border-border bg-card px-3 py-1.5 hover:border-primary/40 hover:text-primary transition"
+                  >
+                    <School className="w-3.5 h-3.5 text-primary" />
+                    {s.name}
+                    <ArrowRight className="w-3 h-3 opacity-50" />
+                  </Link>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       </section>
