@@ -171,6 +171,11 @@ mode too (it calls the Rust backend).
 
 ## 8. Verification log
 
+- **2026-12-22** — Deep backend audit vs the Next.js handlers: 8 parity
+  defects found and fixed (REAL/float plan values, `value: null` in
+  POST /api/state, raw `updatedAt` format, JS parseInt/parseFloat
+  semantics incl. days=0 → 7, 307 redirects, SAAS_ADMIN_TOKEN check,
+  5 s busy_timeout, desktop dev DB path). Contract suite: 70/70 PASS.
 - **2026-12-21** — `cargo check --no-default-features` passes clean
   (rustc 1.100.1, headless mode, all dependencies compile).
 - **2026-12-21** — Live smoke test of the headless server (`cargo run --no-default-features`,

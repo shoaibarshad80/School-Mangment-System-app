@@ -183,6 +183,7 @@ conn = sqlite3.connect("/tmp/rust-test/school-data.db")
 conn.execute("INSERT OR IGNORE INTO saas_admins (id, email, password_hash, name) VALUES ('saas-admin-001', 'owner@edudesk.app', 'x', 'SaaS Owner')")
 conn.commit(); conn.close()
 s, loc = raw_req("POST", "/api/saas-admin/plans/update", {"tier": "enterprise", "priceMonthly": "199.5"})
+# NextResponse.redirect() defaults to 307 — Rust must mirror it
 check("redirect 307 (NextResponse.redirect parity)", s == 307, s)
 check("Location /saas-admin/plans?updated=true", loc == "/saas-admin/plans?updated=true", loc)
 s, h, raw = req("GET", "/api/plans")
