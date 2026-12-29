@@ -51,36 +51,43 @@ export function AttendanceModule() {
 
 function StudentAttendance() {
   useNowTick(); // Re-render every 60s so attDate stays current
-  const { students, saveAttendance, userName, classes: storeClasses } = useAppStore();
+  const { students, saveAttendance, userName, classes: storeClasses, attendanceRecords } = useAppStore();
   const CLASSES = storeClasses;
   const { toast } = useToast();
   const [classFilter, setClassFilter] = useState(students[0]?.class || "all");
   const [statuses, setStatuses] = useState<Record<string, AttStatus>>({});
   const [attDate, setAttDate] = useState(localDateStr());
+  const [savedForDate, setSavedForDate] = useState<{ by: string; at: string } | null>(null);
 
   const filtered = classFilter === "all"
     ? students.filter(s => s.status === "Active")
     : students.filter(s => s.class === classFilter && s.status === "Active");
 
-  // Pre-populate all filtered students as "Present" by default
-  // so the user doesn't have to click each one just to save
+  // Load SAVED records for the selected date + roster, defaulting anyone
+  // unmarked to Present. Without this, picking a past date showed all-
+  // Present and pressing Save silently overwrote the real records.
   useEffect(() => {
-    setStatuses(prev => {
-      const next = { ...prev };
-      filtered.forEach(s => {
-        if (!next[s.id]) next[s.id] = "Present";
-      });
-      return next;
+    const saved = attendanceRecords.filter(r => r.date === attDate);
+    const next: Record<string, AttStatus> = {};
+    let lastMark: { by: string; at: string } | null = null;
+    filtered.forEach(s => {
+      const rec = saved.find(r => r.studentId === s.id);
+      next[s.id] = (rec?.status as AttStatus) || "Present";
+      if (rec?.markedAt && (!lastMark || rec.markedAt > lastMark.at)) {
+        lastMark = { by: rec.markedBy || "—", at: rec.markedAt };
+      }
     });
-  }, [classFilter, students.length]); // re-run when class filter or student count changes
+    setStatuses(next);
+    setSavedForDate(lastMark);
+  }, [attDate, classFilter, students.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setStatus = (id: string, status: AttStatus) => {
     setStatuses(prev => ({ ...prev, [id]: status }));
   };
 
-  const markAllPresent = () => {
+  const markAll = (status: AttStatus) => {
     const next: Record<string, AttStatus> = {};
-    filtered.forEach(s => { next[s.id] = "Present"; });
+    filtered.forEach(s => { next[s.id] = status; });
     setStatuses(next);
   };
 
@@ -106,7 +113,9 @@ function StudentAttendance() {
       title: "Attendance Saved ✓",
       description: `${marked.length} students marked for ${classFilter} on ${attDate}. Present: ${present}, Absent: ${absent}`,
     });
-    setStatuses({});
+    // Keep the statuses on screen (they now match what was saved) and
+    // refresh the saved indicator instead of resetting the form.
+    setSavedForDate({ by: userName || "—", at: new Date().toISOString() });
   };
 
   const counts = {
@@ -114,10 +123,11 @@ function StudentAttendance() {
     Absent: filtered.filter(s => statuses[s.id] === "Absent").length,
     Late: filtered.filter(s => statuses[s.id] === "Late").length,
     Leave: filtered.filter(s => statuses[s.id] === "Leave").length,
+    "Half-Day": filtered.filter(s => statuses[s.id] === "Half-Day").length,
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Select value={classFilter} onValueChange={setClassFilter}>
@@ -134,12 +144,15 @@ function StudentAttendance() {
             className="w-36 h-9 bg-background/60"
             aria-label="Attendance date"
           />
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={markAllPresent}>Mark All Present</Button>
-          <Button size="sm" className="bg-primary hover:bg-primary/90" onClick={save}>
-            <Save className="w-4 h-4 mr-1.5" />Save Attendance
-          </Button>
+          {savedForDate && (
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 bg-emerald-500/10 border border-emerald-500/25 rounded-full px-2.5 py-1"
+              title={`Last saved by ${savedForDate.by}`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Saved {new Date(savedForDate.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+            </span>
+          )}
         </div>
       </div>
 
@@ -182,10 +195,12 @@ function StudentAttendance() {
                     <TableCell className="text-xs text-muted-foreground">{s.gender}</TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
-                        {(["Present", "Absent", "Late", "Leave"] as AttStatus[]).map(st => (
+                        {(["Present", "Absent", "Late", "Half-Day", "Leave"] as AttStatus[]).map(st => (
                           <button
                             key={st}
                             onClick={() => setStatus(s.id, st)}
+                            aria-pressed={status === st}
+                            aria-label={`${s.name}: ${st}`}
                             className={cn(
                               "px-2.5 py-1 rounded-md text-[10px] font-medium border transition-all",
                               status === st
@@ -193,7 +208,7 @@ function StudentAttendance() {
                                 : "bg-transparent text-muted-foreground border-transparent hover:bg-muted/50"
                             )}
                           >
-                            {st === "Present" ? "P" : st === "Absent" ? "A" : st === "Late" ? "L" : "Lv"}
+                            {st === "Present" ? "P" : st === "Absent" ? "A" : st === "Late" ? "L" : st === "Half-Day" ? "H" : "Lv"}
                           </button>
                         ))}
                       </div>
@@ -205,6 +220,31 @@ function StudentAttendance() {
           </Table>
         </div>
       </Card>
+
+      {/* Sticky action bar — always visible, no scrolling back to the top */}
+      <div className="sticky bottom-2 z-10">
+        <div className="rounded-xl bg-card/90 backdrop-blur-md ring-1 ring-border/60 shadow-lg px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />{counts.Present} present
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-red-600">
+              <span className="w-2 h-2 rounded-full bg-red-500" />{counts.Absent} absent
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-yellow-600 hidden sm:inline-flex">
+              <span className="w-2 h-2 rounded-full bg-yellow-500" />{counts.Late} late
+            </span>
+            <span className="text-muted-foreground hidden md:inline">{filtered.length} students</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" className="h-8" onClick={() => markAll("Present")}>All present</Button>
+            <Button variant="outline" size="sm" className="h-8" onClick={() => markAll("Absent")}>All absent</Button>
+            <Button size="sm" className="h-8 bg-primary hover:bg-primary/90" onClick={save}>
+              <Save className="w-4 h-4 mr-1.5" />Save attendance
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
