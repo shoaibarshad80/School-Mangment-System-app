@@ -5,7 +5,8 @@ import { requireSaasAdmin } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await requireSaasAdmin())) {
+  const admin = await requireSaasAdmin();
+  if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
@@ -21,11 +22,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const effectiveBase = baseDate > new Date() ? baseDate : new Date();
     const newExpiry = new Date(effectiveBase.getTime() + days * 86400000);
 
-    db.prepare("UPDATE subscriptions SET trial_ends_at = ?, status = 'trial', updated_at = datetime('now') WHERE tenant_id = ?")
-      .run(newExpiry.toISOString(), id);
-
-    db.prepare("INSERT INTO saas_audit_log (id, admin_id, action, tenant_id, details) VALUES (?, ?, ?, ?, ?)")
-      .run(`audit-${Date.now()}`, "saas-admin-001", "trial_extended", id, JSON.stringify({ days }));
+    const tx = db.transaction(() => {
+      db.prepare("UPDATE subscriptions SET trial_ends_at = ?, status = 'trial', updated_at = datetime('now') WHERE tenant_id = ?")
+        .run(newExpiry.toISOString(), id);
+      db.prepare("INSERT INTO saas_audit_log (id, admin_id, action, tenant_id, details) VALUES (?, ?, ?, ?, ?)")
+        .run(`audit-${Date.now()}-${Math.floor(Math.random() * 1e4)}`, admin.id, "trial_extended", id, JSON.stringify({ days }));
+    });
+    tx();
 
     return NextResponse.redirect(new URL(`/saas-admin/schools/${id}?extended=${days}`, req.url));
   } catch (e: any) {
