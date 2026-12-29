@@ -10,9 +10,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { GraduationCap, Loader2, CheckCircle2, ArrowLeft, ClipboardList, Send } from "lucide-react";
+import { GraduationCap, Loader2, CheckCircle2, ArrowLeft, ClipboardList, Send, ExternalLink } from "lucide-react";
 
-interface SchoolOption { id: string; name: string; classes: string[] }
+interface SchoolOption { id: string; name: string; slug?: string; classes: string[] }
 
 const FALLBACK_CLASSES = ["Nursery", "Prep", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10"];
 
@@ -45,7 +45,18 @@ export default function ApplyPage() {
         const list: SchoolOption[] = data?.schools || [];
         setSchools(list);
         if (list.length > 0) {
-          setForm(f => ({ ...f, schoolId: list[0].id, classApplied: f.classApplied || (list[0].classes[0] || "") }));
+          // Arriving from a school's own website (/site/<slug>?…) prefills
+          // that school via ?school=<slug> (also accepts a tenant id).
+          const pre = new URLSearchParams(window.location.search).get("school");
+          const matched = pre
+            ? list.find(s => s.slug === pre || s.id === pre)
+            : undefined;
+          const chosen = matched || list[0];
+          setForm(f => ({
+            ...f,
+            schoolId: chosen.id,
+            classApplied: f.classApplied || (chosen.classes[0] || ""),
+          }));
         }
       } catch {
         setError("Could not load the school list — please refresh.");
@@ -100,14 +111,17 @@ export default function ApplyPage() {
             <p className="mt-1 text-2xl font-bold text-primary tracking-wide">{done.reference}</p>
             <p className="mt-2 text-xs text-muted-foreground">School: <b className="text-foreground">{done.school}</b></p>
           </div>
-          <div className="mt-7 flex items-center justify-center gap-3 text-sm">
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3 text-sm">
             <button onClick={() => setDone(null)} className="h-10 px-4 rounded-xl border border-border bg-card font-medium hover:bg-muted/40 transition">
               Submit another
             </button>
             <Link href="/" className="h-10 px-4 inline-flex items-center gap-1.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition">
-              <ArrowLeft className="w-4 h-4" /> Back to website
+              <ArrowLeft className="w-4 h-4" /> Back to EduDesk
             </Link>
           </div>
+          <p className="mt-4 text-xs text-muted-foreground">
+            Track this application with reference <b>{done.reference}</b> — the school may ask for it.
+          </p>
         </div>
       </div>
     );
@@ -163,6 +177,15 @@ export default function ApplyPage() {
                     {schools.length === 0 && <option value="">No schools available</option>}
                     {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
+                  {selectedSchool?.slug && (
+                    <a
+                      href={`/site/${selectedSchool.slug}`}
+                      className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      View {selectedSchool.name}&apos;s website
+                    </a>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">Applying for class *</label>
