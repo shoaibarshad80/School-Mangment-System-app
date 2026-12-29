@@ -1,20 +1,43 @@
 // ═══════════════════════════════════════════════════════════════
-// /api/state — SQLite sync endpoint
-// GET: returns all app state from SQLite
-// POST: saves the entire app state to SQLite
+// /api/state — SQLite sync endpoint (tenant-scoped)
+//
+// GET: returns ONLY the caller tenant's app_state keys
+// POST: saves ONLY into the caller tenant's scope (other schools'
+//       data can never be overwritten by another school's sync)
+// DELETE: clears ONLY the caller tenant's keys
+//
+// Tenant resolution: session cookie → user's school. No session
+// (desktop/Tauri uses the Rust backend; legacy scripts) falls back
+// to the default tenant's unprefixed keys — fully backward compatible.
 // ═══════════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from "next/server";
-import { loadAllState, saveAllState, saveState, getDbStats } from "@/lib/db";
+import {
+  loadScopedState, saveScopedState, saveState, getScopedDbStats, clearScopedState,
+} from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { DEFAULT_TENANT_ID, tenantPrefix } from "@/lib/tenant-keys";
 
 // Disable static optimization — this is a dynamic API
 export const dynamic = "force-dynamic";
 
-// GET /api/state — load all state from SQLite
+/** Resolve the state scope: logged-in school user → their school, else default. */
+async function resolveScope(): Promise<string> {
+  try {
+    const user = await getSessionUser();
+    if (user?.tenantId && ["admin", "accountant"].includes(user.role)) {
+      return user.tenantId;
+    }
+  } catch {}
+  return DEFAULT_TENANT_ID;
+}
+
+// GET /api/state — load this tenant's state from SQLite
 export async function GET() {
   try {
-    const state = loadAllState();
-    const stats = getDbStats();
+    const tenantId = await resolveScope();
+    const state = loadScopedState(tenantId);
+    const stats = getScopedDbStats(tenantId);
     return NextResponse.json({
       success: true,
       state,
@@ -30,23 +53,24 @@ export async function GET() {
   }
 }
 
-// POST /api/state — save all state to SQLite
-// Body: { state: { students: [...], teachers: [...], ... } }
-// OR: { key: "students", value: [...] } for single-collection save
+// POST /api/state — save state into this tenant's scope
+// Body: { state: { students: [...], ... } } for a full sync, or
+// { key: "students", value: [...] } for a single collection.
 export async function POST(req: NextRequest) {
   try {
+    const tenantId = await resolveScope();
     const body = await req.json();
 
-    // Single-collection save
+    // Single-collection save (routed to the tenant's prefix)
     if (body.key && body.value !== undefined) {
-      const ok = saveState(body.key, body.value);
+      const ok = saveState(`${tenantPrefix(tenantId)}${body.key}`, body.value);
       return NextResponse.json({ success: ok, key: body.key });
     }
 
-    // Full state save
+    // Full state save (scoped — replaces only this tenant's keys)
     if (body.state && typeof body.state === "object") {
-      const ok = saveAllState(body.state);
-      const stats = getDbStats();
+      const ok = saveScopedState(tenantId, body.state);
+      const stats = getScopedDbStats(tenantId);
       return NextResponse.json({
         success: ok,
         stats,
@@ -67,11 +91,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// DELETE /api/state — clear all data
+// DELETE /api/state — clear ONLY this tenant's data
 export async function DELETE() {
   try {
-    const { clearAllState } = await import("@/lib/db");
-    const ok = clearAllState();
+    const tenantId = await resolveScope();
+    const ok = clearScopedState(tenantId);
     return NextResponse.json({ success: ok });
   } catch (e: any) {
     return NextResponse.json(

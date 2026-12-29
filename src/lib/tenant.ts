@@ -13,14 +13,10 @@
 
 import { getDb, loadState, saveState } from "./sqlite-adapter";
 import type { SessionUser } from "./auth";
+import { DEFAULT_TENANT_ID, tenantPrefix, tenantScope } from "./tenant-keys";
 
-export const DEFAULT_TENANT_ID = "t_default";
-
-/** Key prefix for a tenant's app_state collections. */
-export function tenantPrefix(tenantId: string | null | undefined): string {
-  if (!tenantId || tenantId === DEFAULT_TENANT_ID) return "";
-  return `${tenantId}:`;
-}
+// Re-export the shared key helpers (single source of truth: tenant-keys.ts)
+export { DEFAULT_TENANT_ID, tenantPrefix, tenantScope } from "./tenant-keys";
 
 /** Load a collection for a tenant (server-side only). */
 export function loadTenantCollection<T>(tenantId: string | null | undefined, key: string, fallback: T): T {
@@ -88,7 +84,7 @@ export function requireActiveTenant(user: SessionUser): { tenant: Tenant; error:
   if (!user.tenantId) return { tenant: null, error: { status: 403, message: "This account is not attached to a school" } };
   const tenant = getTenantById(user.tenantId);
   if (!tenant) return { tenant: null, error: { status: 404, message: "School not found" } };
-  if (tenant.status === "suspended") return { tenant: null, error: { status: 402, message: "This school's subscription is suspended. Please contact the EdDesk team." } };
+  if (tenant.status === "suspended") return { tenant: null, error: { status: 402, message: "This school's subscription is suspended. Please contact the EduDesk team." } };
   if (tenant.status === "deleted") return { tenant: null, error: { status: 403, message: "This school no longer exists" } };
   return { tenant, error: null };
 }

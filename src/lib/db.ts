@@ -198,6 +198,90 @@ export function getDbPath(): string {
   return FILE_DB_PATH;
 }
 
+// ═══════════════════════════════════════════════════════════════
+// Tenant-scoped API — used by /api/state so each school only ever
+// sees and overwrites its own keys. SQLite delegates to the scoped
+// functions in sqlite-adapter; the rare file fallback applies the
+// same key prefixing on the JSON object.
+// ═══════════════════════════════════════════════════════════════
+
+import { DEFAULT_TENANT_ID, tenantPrefix, tenantScope } from "./tenant-keys";
+
+function fileScopedLoad(tenantId: string): Record<string, any> {
+  const data = loadCacheFromFile();
+  const { ownKey } = tenantScope(tenantId);
+  const prefix = tenantPrefix(tenantId);
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (!ownKey(k)) continue;
+    out[prefix ? k.slice(prefix.length) : k] = v;
+  }
+  return out;
+}
+
+export function loadScopedState(tenantId: string | null | undefined): Record<string, any> {
+  if (isSqliteAvailable()) {
+    return sqliteAdapter!.loadScopedState(tenantId);
+  }
+  try {
+    return fileScopedLoad(tenantId || DEFAULT_TENANT_ID);
+  } catch {
+    return {};
+  }
+}
+
+export function saveScopedState(tenantId: string | null | undefined, state: Record<string, any>): boolean {
+  if (isSqliteAvailable()) {
+    return sqliteAdapter!.saveScopedState(tenantId, state);
+  }
+  try {
+    const data = loadCacheFromFile();
+    const prefix = tenantPrefix(tenantId);
+    // Drop the tenant's old keys, then write the new (prefixed) ones
+    const isOwn = tenantId && tenantId !== DEFAULT_TENANT_ID
+      ? (k: string) => k.startsWith(`${tenantId}:`)
+      : (k: string) => !k.includes(":");
+    for (const k of Object.keys(data)) if (isOwn(k)) delete data[k];
+    for (const [k, v] of Object.entries(state)) data[`${prefix}${k}`] = v;
+    fileCache = data;
+    return saveCacheToFile();
+  } catch (e) {
+    console.error("[FileDB] saveScopedState error:", e);
+    return false;
+  }
+}
+
+export function clearScopedState(tenantId: string | null | undefined): boolean {
+  if (isSqliteAvailable()) {
+    return sqliteAdapter!.clearScopedState(tenantId);
+  }
+  try {
+    const data = loadCacheFromFile();
+    const isOwn = tenantId && tenantId !== DEFAULT_TENANT_ID
+      ? (k: string) => k.startsWith(`${tenantId}:`)
+      : (k: string) => !k.includes(":");
+    for (const k of Object.keys(data)) if (isOwn(k)) delete data[k];
+    fileCache = data;
+    return saveCacheToFile();
+  } catch (e) {
+    console.error("[FileDB] clearScopedState error:", e);
+    return false;
+  }
+}
+
+export function getScopedDbStats(tenantId: string | null | undefined): { size: number; collections: number; lastSync: string | null } {
+  if (isSqliteAvailable()) {
+    return sqliteAdapter!.getScopedDbStats(tenantId);
+  }
+  try {
+    const state = fileScopedLoad(tenantId || DEFAULT_TENANT_ID);
+    const size = Object.values(state).reduce((s, v) => s + JSON.stringify(v).length, 0);
+    return { size, collections: Object.keys(state).length, lastSync: null };
+  } catch {
+    return { size: 0, collections: 0, lastSync: null };
+  }
+}
+
 // Re-export DB_PATH for backwards compatibility with existing
 // imports (the seed script doesn't use it, but other code might).
 export const DB_PATH = isSqliteAvailable() ? sqliteAdapter!.DB_PATH : FILE_DB_PATH;

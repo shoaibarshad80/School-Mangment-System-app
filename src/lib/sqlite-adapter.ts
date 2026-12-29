@@ -27,6 +27,7 @@ import fs from "fs";
 import path from "path";
 import { PLAN_DEFINITIONS } from "./plans";
 import { hashPassword } from "./password";
+import { tenantPrefix, tenantScope } from "./tenant-keys";
 
 // ─── Database file location ───
 // Configurable via SQLITE_DB_PATH env var; defaults to ./school-data.db
@@ -92,6 +93,36 @@ function seedSaasBootstrap(db: Database.Database): void {
     seedUser.run('u_demo_teacher', 't_default', 'teacher@demo.edu', hashPassword('teacher123'), 'Teacher (Demo)', 'teacher');
     seedUser.run('u_demo_student', 't_default', 'student@demo.edu', hashPassword('student123'), 'Student (Demo)', 'student');
     seedUser.run('u_demo_parent', 't_default', 'parent@demo.edu', hashPassword('parent123'), 'Parent (Demo)', 'parent');
+
+    // Starter classes + subjects for the demo school — only when it has
+    // none yet (missing key or an empty synced array). Never overwrites
+    // a school that already created its own classes.
+    try {
+      const classesRow = db.prepare(`SELECT value FROM app_state WHERE key = 'classes'`).get() as { value: string } | undefined;
+      let classesVal: any = null;
+      try { classesVal = classesRow ? JSON.parse(classesRow.value) : null; } catch {}
+      if (!Array.isArray(classesVal) || classesVal.length === 0) {
+        db.prepare(`INSERT OR REPLACE INTO app_state (key, value) VALUES ('classes', ?)`).run(JSON.stringify([
+          { name: "Nursery", sections: ["A"], monthlyFee: 2000 },
+          { name: "Prep", sections: ["A"], monthlyFee: 2200 },
+          { name: "Grade 1", sections: ["A", "B"], monthlyFee: 2500 },
+          { name: "Grade 2", sections: ["A", "B"], monthlyFee: 2500 },
+          { name: "Grade 3", sections: ["A", "B"], monthlyFee: 2800 },
+          { name: "Grade 4", sections: ["A"], monthlyFee: 2800 },
+          { name: "Grade 5", sections: ["A"], monthlyFee: 3000 },
+        ]));
+      }
+      const subjectsRow = db.prepare(`SELECT value FROM app_state WHERE key = 'subjects'`).get() as { value: string } | undefined;
+      let subjectsVal: any = null;
+      try { subjectsVal = subjectsRow ? JSON.parse(subjectsRow.value) : null; } catch {}
+      if (!Array.isArray(subjectsVal) || subjectsVal.length === 0) {
+        db.prepare(`INSERT OR REPLACE INTO app_state (key, value) VALUES ('subjects', ?)`).run(JSON.stringify(
+          ["English", "Mathematics", "Science", "Urdu", "Islamiat", "Social Studies"]
+        ));
+      }
+    } catch (e) {
+      console.error("[SQLite] starter data seed failed:", e);
+    }
   } catch (e) {
     console.error("[SQLite] seedSaasBootstrap failed:", e);
   }
@@ -531,6 +562,90 @@ export function deleteState(key: string): boolean {
   } catch (e) {
     console.error(`[SQLite] deleteState('${key}') failed:`, e);
     return false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Tenant-scoped state — the multi-tenant views over app_state.
+// Each school only ever reads/wipes ITS OWN keys; other tenants'
+// data can never leak into a sync or be deleted by another sync.
+// ═══════════════════════════════════════════════════════════════
+
+/** Load only the calling tenant's keys (prefix stripped from names). */
+export function loadScopedState(tenantId: string | null | undefined): Record<string, any> {
+  try {
+    const db = getDb();
+    const { sql, params, ownKey } = tenantScope(tenantId);
+    const rows = db.prepare(`SELECT key, value FROM app_state WHERE ${sql}`).all(...params) as { key: string; value: string }[];
+    const out: Record<string, any> = {};
+    for (const r of rows) {
+      if (!ownKey(r.key)) continue;
+      const cleanKey = tenantPrefix(tenantId) ? r.key.slice(tenantPrefix(tenantId).length) : r.key;
+      try { out[cleanKey] = JSON.parse(r.value); } catch { /* skip */ }
+    }
+    return out;
+  } catch (e) {
+    console.error("[SQLite] loadScopedState() failed:", e);
+    return {};
+  }
+}
+
+/** Atomically replace ONLY the tenant's keys; other tenants untouched. */
+export function saveScopedState(tenantId: string | null | undefined, state: Record<string, any>): boolean {
+  try {
+    const db = getDb();
+    const { sql, params } = tenantScope(tenantId);
+    const prefix = tenantPrefix(tenantId);
+    const tx = db.transaction((entries: [string, any][]) => {
+      db.prepare(`DELETE FROM app_state WHERE ${sql}`).run(...params);
+      for (const [k, v] of entries) {
+        upsertStmt().run(`${prefix}${k}`, JSON.stringify(v));
+      }
+    });
+    tx(Object.entries(state));
+    return true;
+  } catch (e) {
+    console.error("[SQLite] saveScopedState() failed:", e);
+    return false;
+  }
+}
+
+/** Wipe only the tenant's keys (used by DELETE /api/state with a session). */
+export function clearScopedState(tenantId: string | null | undefined): boolean {
+  try {
+    const db = getDb();
+    const { sql, params } = tenantScope(tenantId);
+    db.prepare(`DELETE FROM app_state WHERE ${sql}`).run(...params);
+    return true;
+  } catch (e) {
+    console.error("[SQLite] clearScopedState() failed:", e);
+    return false;
+  }
+}
+
+/** DB stats computed over one tenant's keys only. */
+export function getScopedDbStats(tenantId: string | null | undefined): { size: number; collections: number; lastSync: string | null } {
+  try {
+    const db = getDb();
+    const { sql, params, ownKey } = tenantScope(tenantId);
+    const rows = db.prepare(`SELECT key, value, updated_at FROM app_state WHERE ${sql}`).all(...params) as { key: string; value: string; updated_at: string }[];
+    let size = 0;
+    let lastSync: string | null = null;
+    let collections = 0;
+    for (const r of rows) {
+      if (!ownKey(r.key)) continue;
+      collections += 1;
+      size += Buffer.byteLength(r.value, "utf8");
+      if (!lastSync || r.updated_at > lastSync) lastSync = r.updated_at;
+    }
+    return {
+      size,
+      collections,
+      lastSync: lastSync ? new Date(lastSync.replace(" ", "T") + "Z").toISOString() : null,
+    };
+  } catch (e) {
+    console.error("[SQLite] getScopedDbStats() failed:", e);
+    return { size: 0, collections: 0, lastSync: null };
   }
 }
 
