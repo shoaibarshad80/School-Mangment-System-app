@@ -11,7 +11,7 @@ import {
   ClipboardCheck, Wallet, DollarSign, AlertTriangle, FileText, Award,
   BarChart3, LineChart, UserPlus, Settings, GraduationCap as Logo,
   ChevronLeft, ChevronRight, BookOpen, Bus, Home, Package, Calendar,
-  Shield, Percent, Brain, type LucideIcon,
+  Shield, Percent, Brain, ClipboardList, Megaphone, type LucideIcon,
 } from "lucide-react";
 
 interface NavItem {
@@ -23,6 +23,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, group: "main" },
+  { key: "admissions", label: "Online Admissions", icon: ClipboardList, group: "main" },
   { key: "students", label: "Students", icon: Users, group: "main" },
   { key: "teachers", label: "Teachers", icon: GraduationCap, group: "main" },
   { key: "staff", label: "Staff", icon: UserCog, group: "main" },
@@ -49,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "alumni", label: "Alumni", icon: Award, group: "facilities" },
   { key: "parent", label: "Parent Portal", icon: Users, group: "facilities" },
   { key: "ai", label: "AI Assistant", icon: Brain, group: "system" },
+  { key: "notices", label: "Notice Board", icon: Megaphone, group: "system" },
   { key: "users", label: "User Management", icon: UserPlus, group: "system" },
   { key: "settings", label: "Settings", icon: Settings, group: "system" },
 ];

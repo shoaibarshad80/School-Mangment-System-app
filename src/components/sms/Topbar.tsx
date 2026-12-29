@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAppStore, type Role } from "@/lib/sms-store";
+import { apiFetch, isTauri } from "@/lib/api-client";
 import { Bell, Search, Moon, Sun, ChevronDown, Command, X, Check, Calendar, Plus, LogOut, Database, Settings as SettingsIcon, Menu } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ const ROLE_LABELS: Record<Role, { label: string; color: string }> = {
 
 const MODULE_TITLES: Record<string, { title: string; subtitle: string }> = {
   dashboard: { title: "Dashboard", subtitle: "School overview at a glance" },
+  admissions: { title: "Online Admissions", subtitle: "Applications from your website" },
   students: { title: "Student Management", subtitle: "Admissions, profiles, and enrollment" },
   teachers: { title: "Teacher Management", subtitle: "Teaching staff and assignments" },
   staff: { title: "Staff Management", subtitle: "Non-teaching employees" },
@@ -61,7 +63,7 @@ const NOTIF_COLORS: Record<string, string> = {
 
 export function Topbar() {
   const {
-    role, setRole, userName, activeModule, setActiveModule, isDark, toggleTheme,
+    role, userName, activeModule, setActiveModule, isDark, toggleTheme,
     setCommandOpen, notifications, markNotificationRead, markAllNotificationsRead, unreadCount,
     school, setMobileSidebarOpen,
   } = useAppStore();
@@ -227,22 +229,18 @@ export function Topbar() {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>Switch Role (Demo)</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setRole("admin")} className="cursor-pointer">
-              <div className="w-2 h-2 rounded-full bg-primary" /> Admin — Full Access
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setRole("accountant")} className="cursor-pointer">
-              <div className="w-2 h-2 rounded-full bg-accent" /> Accountant — Fees & Salary
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setRole("teacher")} className="cursor-pointer">
-              <div className="w-2 h-2 rounded-full bg-purple-500" /> Teacher — Attendance & Results
-            </DropdownMenuItem>
+            <DropdownMenuLabel>Signed in as {userName}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem className="cursor-pointer text-muted-foreground text-xs" onClick={() => { setActiveModule("settings"); toast({ title: "Open Settings", description: "Backup & restore is in the Backup tab." }); }}>
               <Database className="w-3.5 h-3.5" />Backup database…
             </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer text-muted-foreground text-xs" onClick={() => { toast({ title: "Signed out", description: "Session ended (demo mode — reload to sign back in)." }); }}>
+            <DropdownMenuItem className="cursor-pointer text-red-600 text-xs" onClick={async () => {
+              try {
+                if (!isTauri()) await apiFetch("/api/auth/logout", { method: "POST" });
+              } catch {}
+              // Desktop (Tauri): no web session — just restart the local app.
+              window.location.href = isTauri() ? "/school" : "/login";
+            }}>
               <LogOut className="w-3.5 h-3.5" />Sign out
             </DropdownMenuItem>
           </DropdownMenuContent>

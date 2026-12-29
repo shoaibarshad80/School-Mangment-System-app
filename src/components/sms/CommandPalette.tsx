@@ -10,6 +10,7 @@ import {
   ClipboardCheck, Wallet, DollarSign, AlertTriangle, FileText, Award,
   BarChart3, LineChart, UserPlus, Settings, Search, ArrowRight,
   Receipt, BookOpen, Bus, Home, Package, Calendar, Shield, Percent, Brain, MessageSquare,
+  ClipboardList, Megaphone,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -55,6 +56,8 @@ const MODULE_ICONS: Record<ModuleKey, LucideIcon> = {
   concession: Percent,
   sms: MessageSquare,
   ai: Brain,
+  admissions: ClipboardList,
+  notices: Megaphone,
 };
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -88,6 +91,8 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   concession: "Fee Concessions",
   sms: "SMS / Communication",
   ai: "AI Assistant",
+  admissions: "Online Admissions",
+  notices: "Notice Board",
 };
 
 export function CommandPalette() {
